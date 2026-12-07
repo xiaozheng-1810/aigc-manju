@@ -392,6 +392,24 @@ const state={route:"board",asset:null,sel:5,open:{},gate:"waiting",revised:false
   {role:"agent",text:"预算预估：全集 <span class='mono'>513</span> 积分（21 图 + 15 视频），样片门先预占 <span class='mono'>41</span>。修订完成后等你放行。"}
  ]};
 
+/* ===== 控制面联调（R0/R1 真实 API；断连自动回退 mock） ===== */
+const API={base:"http://localhost:8080",live:false,runNo:null,events:[],next:"",spent:0,stage:"MARKET",busy:false};
+async function apiCall(path,opt){const r=await fetch(API.base+path,Object.assign({headers:{"Content-Type":"application/json"}},opt||{}));const j=await r.json();if(j.code!==0)throw new Error(j.msg||("code "+j.code));return j.data}
+async function apiPing(){try{await apiCall("/api/projects");API.live=true}catch(e){API.live=false}render()}
+async function apiCreateRun(){if(API.busy)return;API.busy=true;render();
+ try{const d=await apiCall("/api/runs",{method:"POST",body:JSON.stringify({projectId:1001,stage:API.stage,budgetCredit:600})});
+  API.runNo=d.runNo;await apiRefresh();toast("已创建运行 "+d.runNo+"（真实控制面）")}
+ catch(e){toast("控制面调用失败："+e.message)}
+ API.busy=false;render()}
+async function apiRefresh(){if(!API.runNo)return;const d=await apiCall("/api/runs/"+API.runNo+"/timeline");API.events=d.events;API.next=d.next;API.spent=d.spentCredit;render()}
+async function apiGate(decision){const step=API.next.indexOf("HUMAN:")===0?API.next.slice(6):null;
+ if(!step){toast("当前没有等待确认的人工门");return}
+ try{const d=await apiCall("/api/runs/"+API.runNo+"/gates/"+step+"/decision",{method:"POST",body:JSON.stringify({decision:decision,comment:decision==="REVISE"?"原型联调打回":null})});
+  await apiRefresh();toast("人工门 "+decision+" → "+d.state+"（修订轮次 "+d.revisionNo+"）")}
+ catch(e){toast("人工门调用失败："+e.message)}}
+setInterval(function(){if(API.live&&API.runNo&&typeof document!=="undefined"&&!document.hidden)apiRefresh().catch(function(){})},4000);
+if(typeof window!=="undefined")window.addEventListener("load",function(){apiPing()});
+
 /* ===== 工具 ===== */
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")}
@@ -733,15 +751,33 @@ function pageCost(){
 
 /* ===== 页面：运行时间线 ===== */
 function pageTimeline(){
+ const live=API.live&&API.runNo;
+ const evs=live?API.events.map(e=>({seq:e.seq,t:e.type,node:e.step,dur:"",idem:e.taskId,note:e.fp?("fp "+e.fp.slice(0,8)):""})):EVENTS;
+ const conn=API.live
+  ?`<div class="card"><div class="cardh"><b>控制面 · 已连接</b><span class="st p">LIVE</span><span class="sp"></span><span class="mono">${API.runNo||"未创建运行"}</span></div>
+    <div class="cardb" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+     <select class="btn" onchange="API.stage=this.value">${["MARKET","STORY","BOARD","MEDIA"].map(s=>`<option ${API.stage===s?"selected":""}>${s}</option>`).join("")}</select>
+     <button class="btn pri" onclick="apiCreateRun()" ${API.busy?"disabled":""}>${API.busy?"派发中…":"创建运行"}</button>
+     <button class="btn" onclick="apiRefresh().catch(e=>toast(e.message))">刷新</button>
+     <span class="mut">下一步 <span class="mono">${API.next||"—"}</span> · 已花 <span class="mono">${API.spent}</span> 积分</span>
+     <span class="sp"></span>
+     <button class="btn" onclick="apiGate('REVISE')">打回修订</button>
+     <button class="btn pri" onclick="apiGate('APPROVE')">放行</button>
+    </div></div>`
+  :`<div class="card"><div class="cardh"><b>控制面 · 未连接</b><span class="st i">MOCK</span><span class="sp"></span>
+    <button class="btn" onclick="apiPing()">重试连接</button></div>
+    <div class="cardb mut">启动 control-plane（:8080）后自动接入真实事件流；当前展示 mock 数据。</div></div>`;
  return `<div class="pgh"><h2>运行时间线</h2><span class="meta">事件追加 · seq 回放 · 幂等键派生</span><span class="sp"></span>
   <button class="btn" onclick="toast('回放（mock）：从 seq 1 重放事件，恢复到当前状态')">回放</button>
   <button class="btn" onclick="act('gate')">人工门</button></div>
- <div class="card"><div class="cardh"><b>事件流</b><span class="sp"></span><span>${EVENTS.length} 条 · 点击展开幂等键</span></div>
-  <div>${EVENTS.map((e,i)=>{
+ ${conn}
+ <div class="card"><div class="cardh"><b>事件流${live?"（真实）":"（mock）"}</b><span class="sp"></span><span>${evs.length} 条 · 点击展开幂等键</span></div>
+  <div>${evs.map((e,i)=>{
    const open=state.open['ev'+e.seq];
-   const cls=e.t==='GATE'?'gate':(e.t==='INSUFFICIENT'||e.t==='RETRY'?'fail':'');
-   const badge=e.t==='SUCCEED'?'<span class="st p">SUCCEED</span>':e.t==='DISPATCH'?'<span class="st i">DISPATCH</span>':e.t==='GATE'?'<span class="st w">GATE</span>':'<span class="st r">'+e.t+'</span>';
-   return `<div class="tlrow ${cls}" style="grid-template-columns:44px 92px 1fr 70px" onclick="state.open['ev${e.seq}']=!state.open['ev${e.seq}'];render()">
+   const isGate=e.t.indexOf('GATE')===0;
+   const cls=isGate?'gate':(e.t==='INSUFFICIENT'||e.t==='RETRY'||e.t==='FAIL'?'fail':'');
+   const badge=e.t==='SUCCEED'?'<span class="st p">SUCCEED</span>':e.t==='DISPATCH'?'<span class="st i">DISPATCH</span>':isGate?'<span class="st w">'+e.t+'</span>':'<span class="st r">'+e.t+'</span>';
+   return `<div class="tlrow ${cls}" style="grid-template-columns:44px 118px 1fr 70px" onclick="state.open['ev${e.seq}']=!state.open['ev${e.seq}'];render()">
     <span class="seq">${e.seq}</span>${badge}<span class="node">${e.node}${e.note?` <span class="mut">· ${e.note}</span>`:''}</span><span class="dur">${e.dur}</span></div>
     ${open?`<div class="tldetail">幂等键 <span class="mono">${e.idem}</span> = sha256(runNo + stepKey + revisionNo + 上游产物指纹)<br>结果去重：canonical JSON 指纹比对 wf_event，重复投递不会二次扣费。</div>`:''}`;
   }).join('')}</div></div>`;

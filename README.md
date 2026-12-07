@@ -1,0 +1,88 @@
+# 幻暮 · AI 漫剧自动化生产平台（aigc-manju）
+
+> 一句话：把「选题 → 市场分析 → 故事 → 分镜 → 资产 → 样片 → 全量出片 → 对账」整条漫剧生产线搬进一个可逐步确认的工作台。**Java 管状态，Python 管内容**，两边只靠三个 Schema 通信。
+
+单人自研项目（求职面试用途），按 2–3 天 AI 执行时间盒分轮复现中。演示题材：**青霄宗·废柴觉醒**（沈青梧 / 赵衡 / 玄铁令）。
+
+## 架构
+
+```
+studio-web (原型 16 页, :5173/file)
+      │ REST
+control-plane (Java 17 + Spring Boot 4.1.3, :8080)
+  7 态事件状态机 · 四阶段 DAG(17 节点/9 人工门) · 幂等键派生 · 预算令牌
+      │ 任务信封(stdin) / 结果信封(stdout)，JSON Schema 双向校验
+agent-runtime (Python 3.14 + Pydantic, 子进程无端口)
+  Router → 各内容子图（R1: echo；R2 起: 市场/故事/分镜/资产）
+media-gateway (FastAPI :8001, R2)  ·  eval-runner (pytest, R6)
+存储：SQLite WAL（唯一写者=控制面）· 产物按 run 隔离 data/runs/<runNo>/
+```
+
+核心机制（已落地并有测试）：
+
+- **事件溯源**：状态只由事件推进，`wf_event` 只追加带 `seq_no`，崩溃后按序回放。
+- **幂等键**：`sha256(runNo|stepKey|revisionNo|上游产物指纹)`，重试同键，防重复扣费。
+- **canonical JSON 指纹**：键排序 + 紧凑 + UTF-8 原样，Java/Python 跨语言对齐（有对齐测试）。
+- **人工门**：APPROVE 放行 / REVISE 定向修订；初审 + 2 轮用尽转人工（ESCALATED）。
+- **fail-closed**：判据缺证据即拦，mock 不走假通过旁路。
+
+## 快速开始（Windows）
+
+前置：JDK 17（`D:\dev\sdk\jdk17`）、Maven 3.9.4、Python 3.14 + uv、Node 22、Git、FFmpeg（`D:\dev\software\FFmpeg`）。
+
+```powershell
+pwsh -File scripts/env-check.ps1          # 1) 环境自检（8 项全 PASS）
+python scripts/init-db.py                 # 2) 建库：25 张表 + 36 判据 + 8 规则块 + 种子
+cd agent-runtime; uv sync; cd ..          # 3) Python 依赖（清华源可选 $env:UV_DEFAULT_INDEX）
+
+cd control-plane
+$env:JAVA_HOME='D:\dev\sdk\jdk17'
+& 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml spring-boot:run   # 4) 起控制面 :8080
+```
+
+浏览器打开 `prototype/幻暮工作台原型.html` → 「运行时间线」页：自动探测控制面，**LIVE** 后可选阶段创建运行、看真实事件流、对人工门放行/打回；断连自动回退 MOCK。
+
+API 冒烟：
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/runs -ContentType 'application/json' -Body '{"projectId":1001,"stage":"MARKET","budgetCredit":600}'
+Invoke-RestMethod http://localhost:8080/api/runs/<runNo>/timeline
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/runs/<runNo>/gates/market.report/decision -ContentType 'application/json' -Body '{"decision":"APPROVE"}'
+```
+
+## 测试
+
+```powershell
+cd agent-runtime; uv run pytest -q        # Python 22 条：契约/信封/中文子进程往返/指纹
+cd control-plane; & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test
+                                          # Java 17 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成
+node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线冒烟
+```
+
+## 进度（轮次制，每轮 tag 可回退）
+
+| 轮次 | 内容 | 状态 |
+|---|---|---|
+| R0 | 骨架 + 三契约 + 25 张表 + 种子 + 规则块 8 + FFmpeg + 环境自检 | ✅ tag `r0` |
+| R1 | Java 控制面（状态机/事件/幂等/子进程信封/5 端点）+ echo 子图 + 需求/开发文档 | ✅ tag `r1` |
+| R2 | 垂直切片：mock LLM → 分镜 → media-gateway → FFmpeg 真实成片 + 预算最小版 | ⏳ |
+| R3 | 时长求解器 + 判据引擎 + 定向修订 + violations | ⏳ |
+| R4 | 一致性三层：锚点/道具账本/尾帧链 + YuNet/SFace | ⏳ |
+| R5 | Provider 四通道 + 样片门 + best-of-2 + 对账 + 并发不超扣 | ⏳ |
+| R6 | EvalOps + 规则装配器 + 四个王牌用例 + 全量回归 | ⏳ |
+| R7（可选） | 前端工程化（React 19 + Vite），17 页全量接真实 API | ⏳ |
+
+## 文档
+
+- `docs/requirements.md` —— 功能需求 / 用户故事 / 验收标准 / 王牌用例
+- `docs/development.md` —— 接口文档 / 25 张表字典 / 技术选型 / 术语表 / 常用命令
+- `contracts/artifact-ref.md` —— ref:// 协议 + canonical JSON + 幂等键口径
+- `docs/superpowers/specs/` —— 设计文档 v2、后端轮次清单、前端计划
+- `design-system/` —— 设计令牌 + 幻暮品牌标（A3 叠影）
+
+## 边界与已知限制（一期）
+
+- mock 默认（确定性模板 + 固定种子），真实模型（DeepSeek / Seedance / gpt-image）配置位预留，`.env` 切换；key 不入日志。
+- 本机演示 + git，不做公网部署；Docker Compose 二期。
+- 规模数字（138 判据 / 124 API / 4296 测试 / 28 规则块 / 20 套评测）为二期口径；一期保底 36 判据 / 19 API / 8 规则块 / 1 套 14 条评测。
+- SQLite 单机单写者；多用户权限、MCP server 实装为二期。
