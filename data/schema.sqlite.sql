@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS wf_event (
   run_id      INTEGER NOT NULL,
   step_id     INTEGER NOT NULL,
   event_type  TEXT    NOT NULL CHECK (event_type IN
-              ('DISPATCH','SUCCEED','INSUFFICIENT','RETRY','REVISION_CAP','GATE_APPROVE','GATE_REVISE','BRAKE')),
+              ('DISPATCH','SUCCEED','INSUFFICIENT','RETRY','REVISION_CAP','GATE_APPROVE','GATE_REVISE','BRAKE','FAIL')),
   task_id     TEXT    NOT NULL,
   payload_fp  TEXT,
   seq_no      INTEGER NOT NULL,

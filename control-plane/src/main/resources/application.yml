@@ -1,0 +1,23 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:sqlite:D:/dev/ideaWork/aigc-manju/data/manju.db
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      maximum-pool-size: 1   # SQLite 单写者：控制面内部也串行化写
+      connection-init-sql: "PRAGMA busy_timeout=5000"
+
+huanmu:
+  agent:
+    python: D:/dev/ideaWork/aigc-manju/agent-runtime/.venv/Scripts/python.exe
+    cwd: D:/dev/ideaWork/aigc-manju/agent-runtime
+    timeout-seconds: 90
+  contracts:
+    dir: D:/dev/ideaWork/aigc-manju/contracts
+  default-budget-credit: 600
+
+logging:
+  level:
+    com.huanmu: INFO

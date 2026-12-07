@@ -80,3 +80,10 @@ def test_subprocess_rejects_bad_envelope():
 def test_fp_stability():
     assert sha256_fp({"a": 1, "b": 2}) == sha256_fp({"b": 2, "a": 1})
     assert canonical_json({"k": "中文"}) == '{"k":"中文"}'
+
+
+def test_full_result_dump_passes_jsonschema():
+    """Pydantic 全量 dump（含 null 可选字段）必须过 JSON Schema —— 防两侧契约漂移。"""
+    schema = json.loads((ROOT / "contracts" / "result-envelope.schema.json").read_text(encoding="utf-8"))
+    r = ResultEnvelope(taskId="t-abc123def456", status="ok")
+    jsonschema.validate(json.loads(r.model_dump_json()), schema)

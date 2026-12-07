@@ -1,0 +1,204 @@
+# 幻暮（aigc-manju）· 开发文档
+
+版本：v1.0 ｜ 2026-12-08 ｜ 用途：spec coding 的开发基线（接口 / 表 / 选型 / 术语，自包含防上下文爆炸）
+配套：`docs/requirements.md`（需求）、`contracts/`（信封 Schema）、`data/schema.sqlite.sql`（建表）、`docs/项目表述-纯文本.md`（规格全文，行号索引见文末）
+
+---
+
+## 1. 技术选型（已锁定）
+
+| 层 | 选型 | 版本/路径 | 说明 |
+|---|---|---|---|
+| 控制面 | Java + Spring Boot | JDK 17.0.12（`D:\dev\sdk\jdk17`）+ Spring Boot 4.1.3 | 状态机/DAG/人工门/预算/API；Maven 3.9.4，阿里云镜像 `scripts/maven-settings.xml` |
+| 状态库 | SQLite WAL | sqlite-jdbc 3.50.3.0 | 唯一写者=控制面；Hikari pool=1 串行写；busy_timeout=5000 |
+| 契约校验 | networknt json-schema-validator | 1.5.6（Java）/ jsonschema（Python） | 同一份 `contracts/*.schema.json` 双向校验 |
+| 内容侧 | Python + Pydantic v2 | 3.14.6（`D:\dev\sdk\python-3.14.6`）+ uv | agent-runtime 子进程，stdin/stdout 信封；LangGraph R2 起引入 |
+| 媒体网关 | FastAPI | 端口 8001（R2 落地） | Provider 四通道 IMAGE/VIDEO/AUDIO/EDIT |
+| 剪辑/抽帧 | FFmpeg | 6.1.1（`D:\dev\software\FFmpeg`） | 拼接/字幕烧录/AIGC 角标/尾帧截取 |
+| 视觉度量 | OpenCV YuNet + SFace | R4 落地，onnx 预下载 `data/models/` | 检脸 + 128 维余弦 |
+| 前端 | 单文件原型 → React 19 + Vite | 原型已交付；工程化 R7 可选 | 端口 5173；设计系统 `design-system/default/MASTER.md` |
+| 测试 | JUnit 5 + pytest | mvn test / uv run pytest | 王牌用例见需求文档 §5 |
+| 真实模型（预留） | DeepSeek-V3/R1、Seedance、gpt-image、VLM | OpenAI 兼容，.env 注入 key | mock 默认；日志禁打 key |
+
+**进程模型**：studio-web(5173) → control-plane(8080) → agent-runtime(子进程，无端口) / media-gateway(8001) / eval-runner(命令行)。Python 不写状态库。
+
+## 2. 仓库布局
+
+```
+aigc-manju/
+├── contracts/                 # 三个契约（跨语言唯一事实源）
+│   ├── task-envelope.schema.json
+│   ├── result-envelope.schema.json
+│   └── artifact-ref.md        # ref:// 格式 + canonical JSON + 幂等键口径
+├── control-plane/             # Java Spring Boot（com.huanmu.control）
+│   └── src/main/java/com/huanmu/control/
+│       ├── api/               # RunController / ApiResponse / WebConfig(CORS+异常)
+│       ├── engine/            # WorkflowEngine / StateMachine / IdempotencyKeys / CanonicalJson
+│       ├── store/             # EventStore（只追加+去重）
+│       ├── agent/             # AgentClient(子进程) / ContractValidator / HuanmuProperties
+│       ├── dag/               # DagTemplates（四阶段 17 节点 9 门）
+│       └── domain/            # StepState(7态) / EventType(9类)
+├── agent-runtime/             # Python uv 工程
+│   ├── agent_runtime/         # envelope.py(Pydantic) / main.py(入口) / agents/(echo→各子图)
+│   └── tests/                 # 契约+信封+中文往返
+├── media-gateway/  eval-runner/  studio-web/   # R2/R6/R7 落地
+├── skills/L1/*.md             # 8 个规则块（YAML front-matter）
+├── data/                      # schema.sqlite.sql / seed.sql / manju.db(git忽略) / runs/(产物)
+├── scripts/                   # env-check.ps1 / init-db.py / maven-settings.xml / e2e-smoke.ps1(R2)
+├── prototype/                 # 已交付前端原型（17 页）
+├── design-system/             # 设计令牌 + 幻暮品牌标
+└── docs/                      # 本文档 + requirements + 规格全文 + superpowers/specs
+```
+
+## 3. 核心约定（写代码前必读）
+
+### 3.1 状态机（7 态 × 事件）
+`PENDING → READY → RUNNING → {SUCCEEDED | WAITING_GATE | FAILED | ESCALATED}`
+
+| 当前态 | 事件 → 新态 |
+|---|---|
+| PENDING | RETRY(激活)→READY |
+| READY | DISPATCH→RUNNING |
+| RUNNING | SUCCEED→SUCCEEDED（gate 步骤→WAITING_GATE）；INSUFFICIENT→READY(rev+1)；RETRY→READY；REVISION_CAP→ESCALATED；FAIL/BRAKE→FAILED |
+| WAITING_GATE | GATE_APPROVE→SUCCEEDED；GATE_REVISE→READY(rev+1)；REVISION_CAP→ESCALATED |
+| FAILED | RETRY→READY；REVISION_CAP→ESCALATED |
+
+- **状态只由事件推进**，业务代码禁止直接 UPDATE state；非法转移抛异常。
+- 修订上限：初审 + 2 轮（revision_no 0→2），用尽发 REVISION_CAP 转人工。
+- 事件类型 9 类：DISPATCH / SUCCEED / INSUFFICIENT / RETRY / REVISION_CAP / GATE_APPROVE / GATE_REVISE / BRAKE / FAIL（后 4 类为落地补充）。
+
+### 3.2 幂等与去重
+- `idempotencyKey = sha256_hex(runNo|stepKey|revisionNo|upstreamFp)`；`upstreamFp = sha256_hex(join(",", 上游最新 content_fp 按 refUri 排序))`，无上游=sha256("")。
+- `taskId = "t-" + key[0:12]`。重试同键；修订/上游变更变键。
+- 派发前 DISPATCH 事件 + 幂等键**同事务先落库**，再拉子进程（崩溃恢复前提）。
+- 结果指纹 `payload_fp = sha256(canonicalJSON(整个结果信封))`；`wf_event.uk_task_event(task_id,event_type,payload_fp)` 重复回执直接丢弃。
+- canonical JSON：键排序 + `,`/`:` 紧凑 + **非 ASCII 原样 UTF-8**（Python `ensure_ascii=False` ↔ Jackson `ORDER_MAP_ENTRIES_BY_KEYS`）。有跨语言对齐测试。
+
+### 3.3 信封协议
+- stdin 一行任务信封 / stdout 一行结果信封（UTF-8 无 BOM）；日志只走 stderr。
+- 结果 status 只有 `ok / insufficient_evidence / failed`，**不夹带调度指令**。
+- schemaVersion="1.0"，不匹配双侧拒绝；Python 入口 Pydantic 校验，idempotencyKey 缺失拒绝执行。
+
+### 3.4 产物
+- `ref://<artifactType>/<runNo>/<stepKey>`；`(ref_uri, version)` 唯一，修订一次版本+1。
+- `content_fp = sha256(canonicalJSON(content))`；文件本体落 `data/runs/<runNo>/<stepKey>/`，content 存元数据。
+
+### 3.5 DAG（一期 17 节点 / 9 人工门）
+- MARKET(2)：market.research → **market.report**🚪
+- STORY(4)：story.premise → story.characters → **story.outline**🚪 → **story.script**🚪
+- BOARD(4)：board.compile → board.judge → **board.assets**🚪 → **board.confirm**🚪
+- MEDIA(7)：media.estimate → **media.sample**🚪 → media.full → media.identity → **media.edit**🚪 → media.reconcile → **media.final**🚪
+- R1 全部路由 echo；R2 起按 taskType 替换真实子图。
+
+## 4. 接口文档
+
+统一响应 `{code:0, msg:"ok", data:{...}}`；错误 code=400（参数）/409（状态冲突）。Base `http://localhost:8080`。CORS 开发期全放开。
+
+### 4.1 已实现（R0/R1）
+
+| # | 方法 路径 | 请求 | 响应 data |
+|---|---|---|---|
+| 1 | POST `/api/projects` | `{name, topic, genre?, targetSec?, budgetCredit?}` | `{projectId, name}` |
+| 2 | GET `/api/projects` | — | `[{id,name,topic,genre,targetSec,budgetCredit}]` |
+| 3 | POST `/api/runs` | `{projectId, stage: MARKET\|STORY\|BOARD\|MEDIA, budgetCredit?}` | `{runNo, status, stage, steps:[{stepKey,state,revisionNo,isGate}], gates}` |
+| 4 | GET `/api/runs/{runNo}` | — | 同上 |
+| 5 | GET `/api/runs/{runNo}/timeline?fromSeq=0` | 增量拉取 | `{spentCredit, next: "HUMAN:step"\|"AGENT:step"\|"DONE"\|"ESCALATED:step"\|"FAILED:step", events:[{seq,step,type,taskId,fp,time}]}` |
+| 6 | POST `/api/runs/{runNo}/gates/{stepKey}/decision` | `{decision: APPROVE\|REVISE, comment?}` | `{stepKey, state, revisionNo, eventSeq}` |
+
+runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门（echo 每步约 1s）。
+
+### 4.2 规格已定义、R2–R6 落地（请求/响应形状按规格文档）
+
+| # | 方法 路径 | 轮次 | 请求要点 | 响应要点 |
+|---|---|---|---|---|
+| 7 | POST `/api/storyboards/compile` | R2 | `{runNo, scriptRef, episodeNo, targetSec(20~97), shotRange?{min:12,max:20}}` | `{storyboardId, totalSec, shots:[{shotNo,shotSize,camera,movement,durationSec,startState,endState,propHolder}], judge:{total,failed,failedShots}}` |
+| 8 | POST `/api/storyboards/{id}/revise` | R3 | `{shotNos?[], humanComment?}`（不传取最近失败镜） | `{revisionNo, rewritten:[镜号], judge:{failed}, status}` |
+| 9 | GET `/api/storyboards/{id}/violations?scope=SHOT` | R3 | — | `{items:[{shotNo,rule,detail,fix}]}` |
+| 10 | POST `/api/assets/characters` | R4 | `{projectId, anchorCode:"@CHR_xx", spec:{age,outfit,marks[],hair}, identityLock?}` | `{anchorId, views:[{view:FRONT\|SIDE\|BACK, taskId, status}]}` |
+| 11 | POST `/api/shots/{shotId}/identity-check` | R4 | `{anchors:["@CHR_xx"], sampleFps?:2}` | `{passed, results:[{anchor,faceFound,cosSim,vlm:{hairMatch,outfitMatch},passed}]}` |
+| 12 | GET `/api/storyboards/{id}/props?propAnchor=` | R4 | — | `{ledger:[{shotNo,prop,init,holder,end}], breaks:[{betweenShots:[3,4],reason}]}` |
+| 13 | POST `/api/runs/{runNo}/media/estimate` | R5 | `{storyboardId, bestOf2Shots?:[1,8]}` | `{estCredit, budgetLeft, breakdown:{image:{count,provider},video:{count,provider}}}` |
+| 14 | POST `/api/runs/{runNo}/media/submit` | R5 | `{mode: SAMPLE\|FULL, shotNos?}` | `{reserved, tasks:[{shotNo,channel,submitId,status}]}` |
+| 15 | GET `/api/runs/{runNo}/reconcile` | R5 | — | `{estTotal, actualTotal, diffDetail}` |
+| 16 | POST `/api/evals/runs` | R6 | `{suiteCode, split: DEV\|HOLDOUT, model?, baselineRunId?}` | `{evalRunId, caseCount, status}` |
+| 17 | GET `/api/evals/runs/{id}/report` | R6 | — | `{passRate, vsBaseline:{baseline,regressed[]}, failedCases[], gate: PASS\|BLOCK}` |
+| 18 | POST `/api/skills/assemble/preview` | R6 | `{taskType, budgetChars?, extraBlocks?[]}` | `{included:[{block,chars,source}], trimmed:[{block,reason}], totalChars, promptFp}` |
+| 19 | GET `/api/skills/blocks/{blockCode}` | R6 | — | `{blockCode, level, domain, meta:{source,license,appliesTo,invalidWhen}, boundTaskTypes}` |
+
+## 5. 数据库（25 张表）
+
+DDL 唯一事实源：`data/schema.sqlite.sql`（SQLite 方言；语义与规格 MySQL 规范一一对应）。初始化：`python scripts/init-db.py`（schema → 登记规则块算指纹 → seed）。
+
+| 模块 | 表 | 关键列 / 唯一键 |
+|---|---|---|
+| 主数据 | **project** | name/topic/genre/target_sec/budget_credit |
+| 控制面 | **wf_run** | run_no(UK), project_id, stage, status, budget_credit, spent_credit |
+| | **wf_step** | (run_id,step_key)UK, state(7态CHECK), revision_no(0~2), is_gate, idempotency_key(UK) |
+| | **wf_event** | 只追加；(task_id,event_type,payload_fp)UK, seq_no, idx(run_id,seq_no) |
+| | **artifact_version** | (ref_uri,version)UK, content_fp, content_json(落地增列) |
+| 分镜 | **storyboard** | (run_id,episode_no)UK, target_sec, shot_count, status(DRAFT/CHECKING/PASSED/ESCALATED) |
+| | **shot_spec** | (storyboard_id,shot_no)UK, shot_size, camera(CAM1~4 CHECK), movement, duration_sec(4~15 CHECK), spec_json, gen_unit |
+| | **judge_rule** | rule_code(UK), scope(SHOT/ASSET/SCRIPT/EPISODE), severity(BLOCK/WARN), incident_ref, fix_hint |
+| | **judge_result** | storyboard_id, shot_id(可空=整集级), rule_id, passed, detail |
+| 一致性 | **asset_anchor** | (project_id,anchor_code)UK, anchor_type(CHR/SCN/PRP), identity_lock, lock_enabled, spec_text |
+| | **asset_ref_image** | (anchor_id,view)UK, view(FRONT/SIDE/BACK), image_ref, face_embedding(BLOB), provider_task_id |
+| | **prop_ledger** | (storyboard_id,prop_anchor_id,shot_no)UK, init_pos, holder_anchor_id, end_state |
+| | **identity_check** | shot_id, anchor_id, face_found, cos_sim, vlm_verdict, passed |
+| 媒体成本 | **budget_token** | run_id(UK), limit/reserved/actual_credit, brake_status(OPEN/BRAKED), version(乐观锁) |
+| | **gen_task** | idempotency_key(UK), run_id, shot_no, channel(IMAGE/VIDEO/AUDIO/EDIT), provider, submit_id, est/actual_credit, status |
+| | **price_table** | provider, channel, unit, credit_per_unit, effective_from |
+| | **reconcile_record** | run_id(UK), est_total, actual_total, diff, diff_detail |
+| 评测 | **eval_suite** | (suite_code,version)UK, agent_name, case_count, error_taxonomy |
+| | **eval_case** | (suite_id,case_code)UK, polarity(POS/NEG), split(DEV/HOLDOUT), input_json, expect_json |
+| | **eval_run** | suite_id, split, prompt_fp, model, pass_rate, baseline_run_id |
+| | **eval_result** | (eval_run_id,case_id)UK, mech_verdict(PASS/FAIL/NA), judge_score, raw_output, passed |
+| 知识 | **skill_block** | block_code(UK), level(L1/L2), domain, priority(越小越重要), char_len, file_path, content_fp |
+| | **skill_block_meta** | block_id(UK), source, license, applies_to, invalid_when |
+| | **task_type_binding** | (task_type,block_id)UK, required, budget_chars |
+| | **assembly_log** | task_id, task_type, included, trimmed, total_chars, prompt_fp |
+
+种子（`data/seed.sql`）：项目 1001 青霄宗；价表 6 行（mock 四通道 + gpt-image 12/图 + seedance 19/镜）；判据 36 条（SHOT18/ASSET8/SCRIPT6/EPISODE4，每条带事故来源+改法）；绑定 11 条；锚点 8 个（3 角色 2 场景 3 道具）。规则块 8 个由 init-db.py 从 `skills/L1/*.md` 登记。
+
+## 6. 专业术语表
+
+| 术语 | 含义 |
+|---|---|
+| 控制面 / 内容侧 | Java 管状态与调度；Python 管内容生成。互不越界 |
+| 任务信封 / 结果信封 | 跨语言协议：stdin 下发任务（含幂等键/上游 ref/预算），stdout 回结果（产物+判据报告），双向 Schema 校验 |
+| 幂等键 | 派发的稳定身份 sha256(runNo\|stepKey\|revisionNo\|上游指纹)；重试不变，防重复扣费 |
+| canonical JSON / 指纹 | 键排序+紧凑+UTF-8 原样的规范化序列化，sha256 得 fp；跨语言必须一致 |
+| 事件溯源 | 状态不覆盖写，wf_event 只追加带 seq_no，按序回放恢复任意时刻 |
+| 人工门 (gate) | 必须停等人确认的步骤；APPROVE 放行 / REVISE 打回 |
+| 定向修订 | 只重写被打回镜头，其余冻结；上限初审+2 轮，用尽 ESCALATED 转人工 |
+| fail-closed | 判据缺证据/不通过即拦下，绝不默认通过 |
+| ShotSpec | 镜头规格强类型模型：景别/机位/运动+动机/光源/起止态/道具持有者/生成单元，封闭枚举 |
+| 时长求解器 | 确定性算法（分组枚举+水位填充+余数铺排+邻域爬山）：合计=目标、单镜 4~15s |
+| 锚点 | @CHR_角色 / @SCN_场景 / @PRP_道具 的统一资产登记编号 |
+| 身份锁 | 标志特征+发型，出图出片随锚点携带；可开关做 A/B |
+| 尾帧链 | 上一镜末状态（站位/服装/动作结束态）作为下一镜起点 |
+| 道具三态账本 | 初始位置→持有者→结束状态，逐镜接续，断裂即拦 |
+| 预算令牌 / 硬刹车 | 预占(reserved)→实扣(actual)；超上限 BRAKED 停止提交 |
+| 样片门 | SAMPLE 出 1 镜→人工确认→FULL 全量，防整集烧钱 |
+| best-of-2 | 关键镜出两张候选取优，记两笔账 |
+| 对账 | 预估 vs 实扣 vs 差额，差异定位镜号 |
+| 规则块 / 装配 | L1 工艺知识 md（来源/许可/边界/失效条件）；按 task_type+预算+优先级拼进 system prompt，审计留指纹 |
+| EvalOps / 回归门 | 评测集(POS/NEG, DEV/HOLDOUT)→机判优先→NA 走 LLM judge→与基线 diff，退步 BLOCK |
+| mock 确定性 | 模板+固定种子，同输入同输出，演示可复现；非"假通过" |
+| ref:// | 产物引用协议 ref://类型/runNo/stepKey，版本化，不复制正文 |
+| 王牌用例 | 崩溃恢复三点位 / 重复投递幂等 / 并发不超扣 / 求解器性质测试 |
+
+## 7. 常用命令
+
+```powershell
+pwsh -File scripts/env-check.ps1                      # 环境自检（8 项）
+python scripts/init-db.py                             # 建库+规则块+种子（幂等）
+cd agent-runtime; uv sync; uv run pytest -q           # Python 测试
+cd control-plane
+$env:JAVA_HOME='D:\dev\sdk\jdk17'
+& 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test     # Java 测试
+& 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml spring-boot:run  # 起控制面 :8080
+```
+
+## 8. 规格全文行号索引（需要更细字段时再查）
+
+`docs/项目表述-纯文本.md`（2157 行）：功能清单 199–218 ｜ 架构图 244 ｜ 控制面 DDL 380–437 / 接口 438–552 / 时序 555 / LangGraph 590 ｜ 分镜 DDL 673–726 / 编译 730 / 修订 789 / 违规 828 ｜ 资产 DDL 978–1030 / 登记 1034 / 身份 1092 / 道具 1144 ｜ 媒体 DDL 1307–1364 / 预估 1368 / 提交 1410 / 对账 1446 ｜ 评测 DDL 1585–1638 / 发起 1642 / 报告 1672 ｜ 知识 DDL 1820–1871 / 装配 1875 / 详情 1925 ｜ 前端路由 2035。
