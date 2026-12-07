@@ -1,0 +1,38 @@
+# build & runtime
+target/
+*.class
+*.jar
+!control-plane/lib/*.jar
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
+dist/
+
+# data & artifacts (本机演示数据不入库，schema/seed 除外)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/runs/
+data/models/
+*.mp4
+*.wav
+*.onnx
+
+# env & secrets
+.env
+.env.*
+!.env.example
+
+# ide & os
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# logs & tmp
+logs/
+*.log
+tmp/

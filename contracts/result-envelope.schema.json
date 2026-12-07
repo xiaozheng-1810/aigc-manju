@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huanmu.local/contracts/result-envelope.schema.json",
+  "title": "ResultEnvelope 结果信封",
+  "description": "Python agent-runtime → Java 控制面，经子进程 stdout 返回。只报告结果，不夹带调度指令；下一步由 Java 状态机决定。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "taskId", "status"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "status": { "enum": ["ok", "insufficient_evidence", "failed"] },
+    "artifacts": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["artifactType", "refUri", "content"],
+        "properties": {
+          "artifactType": { "type": "string", "maxLength": 32, "description": "market_report / premise / outline / script / storyboard / image / video / film ..." },
+          "refUri": { "type": "string", "pattern": "^ref://[a-z0-9_-]+/[^/]+/[^/]+$" },
+          "content": { "description": "产物正文（JSON）。文件类产物此处放 {path, durationSec, ...} 元数据，文件本体落 data/runs/<runNo>/。content_fp = sha256(canonicalJSON(content))" }
+        }
+      }
+    },
+    "judgeReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule", "passed"],
+            "properties": {
+              "rule": { "type": "string" },
+              "shotNo": { "type": ["integer", "null"] },
+              "passed": { "type": "boolean" },
+              "detail": { "type": "string" },
+              "fix": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "assemblyManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "included": { "type": "array", "items": { "type": "string" } },
+        "trimmed": { "type": "array", "items": { "type": "string" } },
+        "totalChars": { "type": "integer", "minimum": 0 },
+        "promptFp": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      },
+      "description": "规则块装配审计，落 assembly_log"
+    },
+    "error": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

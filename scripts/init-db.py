@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""初始化状态库：schema -> 登记 skills/L1 规则块（算 content_fp/char_len）-> seed.sql
+用法: python scripts/init-db.py [--db data/manju.db]
+幂等：重复执行不产生重复行（skill_block 按 block_code UPSERT，seed 用 INSERT OR IGNORE / 先查后插）。
+"""
+import argparse
+import hashlib
+import json
+import re
+import sqlite3
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def canonical_fp(obj) -> str:
+    s = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def parse_front_matter(text: str) -> dict:
+    m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+    if not m:
+        raise ValueError("缺少 YAML front-matter")
+    meta = {}
+    for line in m.group(1).splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            meta[k.strip()] = v.strip()
+    required = ["block_code", "level", "domain", "priority", "source", "license", "applies_to"]
+    missing = [k for k in required if k not in meta]
+    if missing:
+        raise ValueError(f"front-matter 缺字段: {missing}")
+    return meta
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default=str(ROOT / "data" / "manju.db"))
+    args = ap.parse_args()
+    db_path = Path(args.db)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    conn.executescript((ROOT / "data" / "schema.sqlite.sql").read_text(encoding="utf-8"))
+
+    # 登记规则块
+    blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
+    if not blocks:
+        print("FAIL: skills/L1 下没有规则块")
+        return 1
+    for f in blocks:
+        text = f.read_text(encoding="utf-8")
+        meta = parse_front_matter(text)
+        fp = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        rel = f.relative_to(ROOT).as_posix()
+        row = conn.execute("SELECT id FROM skill_block WHERE block_code=?", (meta["block_code"],)).fetchone()
+        if row:
+            conn.execute(
+                "UPDATE skill_block SET level=?,domain=?,priority=?,char_len=?,file_path=?,content_fp=?,update_time=CURRENT_TIMESTAMP WHERE id=?",
+                (meta["level"], meta["domain"], int(meta["priority"]), len(text), rel, fp, row[0]),
+            )
+            bid = row[0]
+        else:
+            cur = conn.execute(
+                "INSERT INTO skill_block (block_code,level,domain,priority,char_len,file_path,content_fp) VALUES (?,?,?,?,?,?,?)",
+                (meta["block_code"], meta["level"], meta["domain"], int(meta["priority"]), len(text), rel, fp),
+            )
+            bid = cur.lastrowid
+        conn.execute(
+            "INSERT INTO skill_block_meta (block_id,source,license,applies_to,invalid_when) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(block_id) DO UPDATE SET source=excluded.source,license=excluded.license,applies_to=excluded.applies_to,invalid_when=excluded.invalid_when",
+            (bid, meta["source"], meta["license"], meta["applies_to"], meta.get("invalid_when")),
+        )
+    print(f"OK  规则块登记 {len(blocks)} 个")
+
+    # seed（判据/绑定/价表按存在性跳过，保证幂等）
+    seeded = conn.execute("SELECT COUNT(*) FROM judge_rule").fetchone()[0]
+    if seeded == 0:
+        conn.executescript((ROOT / "data" / "seed.sql").read_text(encoding="utf-8"))
+        print("OK  seed.sql 执行完成")
+    else:
+        print(f"SKIP 已有 {seeded} 条判据，跳过 seed")
+
+    conn.commit()
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("project", "judge_rule", "skill_block", "task_type_binding", "price_table", "asset_anchor")}
+    print(f"OK  表数量 {len(tables)}: {', '.join(tables)}")
+    print("OK  行数 " + json.dumps(counts, ensure_ascii=False))
+    conn.close()
+    return 0 if len(tables) == 25 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

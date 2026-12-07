@@ -1,0 +1,98 @@
+-- 幻暮 · 种子数据（演示题材：青霄宗 · 废柴觉醒）
+-- 执行顺序：schema.sqlite.sql -> scripts/init-db.py（登记 skills/L1 规则块，算 content_fp）-> 本文件
+-- judge_rule 一期 36 条（SHOT 18 / ASSET 8 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
+
+INSERT OR IGNORE INTO project (id, name, topic, genre, target_sec, budget_credit)
+VALUES (1001, '青霄宗·废柴觉醒', '外门弟子沈青梧受辱后觉醒上古剑脉，三日内逆转宗门大比', '修仙', 60, 600);
+
+-- 价表（mock 默认；真实供应商同价预留）
+INSERT INTO price_table (provider, channel, unit, credit_per_unit, effective_from) VALUES
+ ('mock-image', 'IMAGE', 'per_image', 12, '2026-12-08 00:00:00'),
+ ('mock-video', 'VIDEO', 'per_clip',  19, '2026-12-08 00:00:00'),
+ ('mock-audio', 'AUDIO', 'per_line',   2, '2026-12-08 00:00:00'),
+ ('mock-edit',  'EDIT',  'per_film',   0, '2026-12-08 00:00:00'),
+ ('gpt-image',  'IMAGE', 'per_image', 12, '2026-12-08 00:00:00'),
+ ('seedance',   'VIDEO', 'per_clip',  19, '2026-12-08 00:00:00');
+
+-- 分镜判据 SHOT 18
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('SHOT-ONE-ACTION',        'SHOT','BLOCK','一镜三动作（转身+抓包+摔门）出片全废','拆为多镜或只保留一个主体动作'),
+ ('SHOT-ADJ-DUP-ACTION',    'SHOT','BLOCK','相邻两镜重复"推门"，成片观感卡顿','后镜改为反应镜头或换动作'),
+ ('SHOT-SINGLE-SUBJECT',    'SHOT','BLOCK','一镜两个主体争夺注意力，生成主体漂移','拆镜，每镜一个主体'),
+ ('SHOT-SIZE-ENUM',         'SHOT','BLOCK','模型自造景别"超远景微距"解析失败','景别限定 ELS/LS/FS/MS/MCU/CU/ECU'),
+ ('SHOT-CAM-ENUM',          'SHOT','BLOCK','模型自造机位 CAM7','机位限定 CAM1~CAM4'),
+ ('SHOT-MOVEMENT-ENUM',     'SHOT','BLOCK','模型自造"斜俯拉摇"复合运镜','运动限定 STATIC/PAN/TILT/PUSH_IN/PULL_OUT/TRUCK/FOLLOW'),
+ ('SHOT-MOVEMENT-MOTIVE',   'SHOT','BLOCK','无动机运镜导致画面无意义晃动','运动必须带动机说明（情绪推进/信息揭示/空间交代）'),
+ ('SHOT-DURATION-RANGE',    'SHOT','BLOCK','单镜 2s 平台不支持 / 18s 超上限','单镜时长约束 4~15 秒，由求解器重排'),
+ ('SHOT-START-END-REQUIRED','SHOT','BLOCK','缺起止态导致尾帧链断裂','起始态/结束态必填'),
+ ('SHOT-PROP-HOLDER-REQUIRED','SHOT','BLOCK','道具无持有者声明导致瞬移','出镜道具必须声明持有者锚点或位置'),
+ ('SHOT-LIGHT-NAMED',       'SHOT','BLOCK','光源未命名导致跨镜光向跳变','光源用命名光源（如 主光:殿门天光）'),
+ ('SHOT-SCENE-ANCHOR-MATCH','SHOT','BLOCK','场景锚与镜头文本不一致，整集同一场景','镜头文本与 @SCN 锚点规格比对，不一致打回'),
+ ('SHOT-ANCHOR-REGISTERED', 'SHOT','BLOCK','引用未登记锚点 @CHR_路人甲','先登记资产锚点再引用'),
+ ('SHOT-GEN-UNIT-LIMIT',    'SHOT','BLOCK','生成单元超长，平台拼接失败','按生成单元上限分组'),
+ ('SHOT-DIALOGUE-IN-CAPTION','SHOT','BLOCK','台词未进字幕轨，成片口型对不上','台词写入字幕时间轴'),
+ ('SHOT-HAND-CLOSEUP',      'SHOT','WARN','手部特写畸形率高','非必要不用手部 ECU，改 MCU'),
+ ('SHOT-RHYTHM-VARIATION',  'SHOT','WARN','全片镜长均一，节奏呆板','邻域爬山微调镜长节奏'),
+ ('SHOT-TRANSITION-MOTIVE', 'SHOT','BLOCK','无动机转场跳戏','转场必须带动机（时间流逝/空间切换/情绪转折）');
+
+-- 资产判据 ASSET 8
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('ASSET-CHR-TRIVIEW',      'ASSET','BLOCK','角色缺三视图，侧背面无参考换脸','补 FRONT/SIDE/BACK 三视图并登记'),
+ ('ASSET-IDENTITY-LOCK',    'ASSET','BLOCK','未带身份锁出图，配角换发型','出图携带 锚点+标志特征+发型'),
+ ('ASSET-SCN-CONSISTENT',   'ASSET','BLOCK','场景沿用第一镜，整集报废','场景锚一致性比对，不一致 fail-closed'),
+ ('ASSET-PROP-LEDGER-CONT', 'ASSET','BLOCK','上一镜手中下一镜桌面，道具瞬移','三态账本逐镜接续，断裂打回'),
+ ('ASSET-FACE-COS-THRESH',  'ASSET','BLOCK','换脸镜头流到成片才发现','余弦相似度低于阈值标红重出'),
+ ('ASSET-NO-FACE-UNVERIFIED','ASSET','BLOCK','检不出脸被误判通过','无脸走"无法验证"分支，不得假通过'),
+ ('ASSET-OUTFIT-CONT',      'ASSET','BLOCK','跨镜换装','服装纳入身份锁与 VLM 复核'),
+ ('ASSET-LIGHT-CONT',       'ASSET','WARN','跨镜光向跳变','命名光源跨镜延续');
+
+-- 剧本判据 SCRIPT 6
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('SCRIPT-SCENE-ANCHOR',    'SCRIPT','BLOCK','场次无场景锚，分镜无从引用','每场标注 @SCN 锚点'),
+ ('SCRIPT-CHAR-REGISTERED', 'SCRIPT','BLOCK','出场角色未登记','出场角色全部用 @CHR 锚点'),
+ ('SCRIPT-ONE-BEAT-PER-SCENE','SCRIPT','BLOCK','一场塞三个节拍，拆镜爆炸','一场一个核心节拍'),
+ ('SCRIPT-DIALOGUE-LEN',    'SCRIPT','BLOCK','单句台词超字幕承载','单句 ≤ 22 字，长句拆短句'),
+ ('SCRIPT-NO-META-LEAK',    'SCRIPT','BLOCK','把提示词元数据写进正文','正文不得出现创作指令/元数据'),
+ ('SCRIPT-REVERSAL-POSITION','SCRIPT','WARN','反转太早，后段乏力','反转位建议后 1/3');
+
+-- 分集判据 EPISODE 4
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('EP-TOTAL-DURATION',      'EPISODE','BLOCK','要 60s 实际 52s/71s','合计严格等于目标，由求解器保证'),
+ ('EP-SHOT-COUNT-RANGE',    'EPISODE','BLOCK','镜头数 8 或 27 超出可生成范围','12~20 镜'),
+ ('EP-HOOK-FIRST-SHOT',     'EPISODE','BLOCK','首镜无钩子划走率高','首镜 3 秒内给冲突/悬念'),
+ ('EP-CLIFFHANGER-LAST',    'EPISODE','WARN','尾镜无悬念，续看率低','尾镜留钩子');
+
+-- 任务类型绑定（block_id 由 init-db.py 登记后按编码取）
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 1, 12000 FROM skill_block WHERE block_code='shot-one-action';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 1, 12000 FROM skill_block WHERE block_code='camera-motivation';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 1, 12000 FROM skill_block WHERE block_code='duration-rhythm';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='prop-continuity';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='lighting-named-source';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='transition-motivation';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'script', id, 1, 8000 FROM skill_block WHERE block_code='dialogue-caption';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'script', id, 0, 8000 FROM skill_block WHERE block_code='prop-continuity';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'asset', id, 1, 8000 FROM skill_block WHERE block_code='identity-lock';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'asset', id, 1, 8000 FROM skill_block WHERE block_code='prop-continuity';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'asset', id, 0, 8000 FROM skill_block WHERE block_code='lighting-named-source';
+
+-- 演示资产锚点（青霄宗）
+INSERT INTO asset_anchor (project_id, anchor_code, anchor_type, identity_lock, lock_enabled, spec_text) VALUES
+ (1001, '@CHR_沈青梧', 'CHR', '{"marks":["左腕旧剑伤"],"hair":"束发木簪"}', 1, '17岁外门弟子，粗布灰袍打补丁，眉眼倔强，左腕旧剑伤，束发木簪'),
+ (1001, '@CHR_赵衡',   'CHR', '{"marks":["金线滚边"],"hair":"高冠"}',       1, '内门首席，锦缎白袍金线滚边，傲慢薄唇，佩玉高冠'),
+ (1001, '@CHR_长老',   'CHR', '{"marks":["白眉垂肩"],"hair":"白发"}',       1, '执法长老，玄色道袍，白眉垂肩，手持戒尺'),
+ (1001, '@SCN_山门',   'SCN', NULL, 0, '青霄宗山门，千级石阶，云雾缭绕，晨光自东'),
+ (1001, '@SCN_大殿',   'SCN', NULL, 0, '宗门大殿，巨柱青铜灯，天光自殿门斜入'),
+ (1001, '@PRP_玄铁令', 'PRP', NULL, 0, '巴掌大黑铁令牌，正面刻"霄"字，边角磨损'),
+ (1001, '@PRP_断剑',   'PRP', NULL, 0, '沈青梧亡父遗物，剑身断裂三分之一，布条缠柄'),
+ (1001, '@PRP_佩剑',   'PRP', NULL, 0, '赵衡佩剑，鎏金剑鞘，穗子鲜红');

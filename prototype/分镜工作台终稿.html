@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-density="compact">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>漫剧生产线 · 分镜工作台</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+/* ===== 设计令牌：利落 SaaS · 石墨黑主按钮 · 彩色只留给状态 ===== */
+:root{
+  --bg:#f7f7f7; --panel:#ffffff; --panel2:#fafafa;
+  --border:#e5e5e5; --border2:#efefef;
+  --text:#171717; --text2:#525252; --muted:#a3a3a3;
+  --pri:#171717; --pri-text:#ffffff; --pri-hover:#303030;
+  --ok:#15803d; --ok-bg:#f0fdf4; --ok-bd:#bbf7d0;
+  --rej:#b91c1c; --rej-bg:#fef2f2; --rej-bd:#fecaca;
+  --wait:#b45309; --wait-bg:#fffbeb; --wait-bd:#fde68a;
+  --idle:#a3a3a3; --sel:#f5f5f5; --hover:#fafafa;
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,"Courier New",monospace;
+  --r:6px;
+}
+[data-theme="dark"]{
+  --bg:#161616; --panel:#1e1e1e; --panel2:#232323;
+  --border:#2e2e2e; --border2:#282828;
+  --text:#ededed; --text2:#a3a3a3; --muted:#6f6f6f;
+  --pri:#ededed; --pri-text:#161616; --pri-hover:#d4d4d4;
+  --ok:#4ade80; --ok-bg:#10241a; --ok-bd:#1e4029;
+  --rej:#f87171; --rej-bg:#2a1515; --rej-bd:#4a2020;
+  --wait:#fbbf24; --wait-bg:#28200e; --wait-bd:#4a3a14;
+  --idle:#5a5a5a; --sel:#262626; --hover:#232323;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:"Noto Sans SC",-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;font-size:13px}
+button{font-family:inherit;cursor:pointer}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(128,128,128,.3);border-radius:4px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ===== 三栏骨架 ===== */
+.app{display:grid;grid-template-columns:256px minmax(0,1fr) 320px;height:100vh}
+.left{background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.center{display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.right{background:var(--panel);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+
+/* ===== 左栏：项目 + 资产库树 ===== */
+.proj{padding:14px 14px 12px;border-bottom:1px solid var(--border2)}
+.proj .brand{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.proj .brand svg{flex:none}
+.proj .brand b{font-size:13px;font-weight:700}
+.proj .card{border:1px solid var(--border);border-radius:var(--r);padding:9px 11px;background:var(--panel2)}
+.proj .pn{font-weight:500;font-size:13px}
+.proj .pm{color:var(--muted);font-size:11px;margin-top:3px}
+.tree{flex:1;overflow:auto;padding:10px 8px}
+.tgroup{margin-bottom:2px}
+.tg-head{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;color:var(--text2);font-size:12px;font-weight:500;padding:6px 8px;border-radius:var(--r);text-align:left}
+.tg-head:hover{background:var(--hover)}
+.tg-head .arr{font-size:9px;color:var(--muted);transition:transform .15s ease-out;width:10px;flex:none}
+.tgroup.closed .arr{transform:rotate(-90deg)}
+.tg-head .cnt{margin-left:auto;color:var(--muted);font-size:11px;font-family:var(--mono)}
+.tg-body{padding:1px 0 4px}
+.tgroup.closed .tg-body{display:none}
+.titem{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;color:var(--text2);font-size:12.5px;padding:5px 8px 5px 24px;border-radius:var(--r);text-align:left}
+.titem:hover{background:var(--hover);color:var(--text)}
+.titem.on{background:var(--sel);color:var(--text);font-weight:500}
+.titem .ic{width:14px;flex:none;color:var(--muted);font-size:11px}
+.titem .sub{margin-left:auto;color:var(--muted);font-size:10.5px;font-family:var(--mono)}
+.left-foot{border-top:1px solid var(--border2);padding:9px 14px;color:var(--muted);font-size:11px}
+
+/* ===== 中栏顶栏 ===== */
+.topbar{display:flex;align-items:center;gap:12px;padding:0 16px;height:48px;background:var(--panel);border-bottom:1px solid var(--border);flex:none}
+.topbar .run{font-family:var(--mono);font-size:12px;color:var(--text2)}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:4px;font-size:11px;border:1px solid}
+.chip.gate{color:var(--wait);background:var(--wait-bg);border-color:var(--wait-bd)}
+.chip.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-bd)}
+.topbar .sp{flex:1}
+.bud{color:var(--muted);font-size:12px}
+.bud b{color:var(--text);font-weight:500;font-family:var(--mono)}
+.iconbtn{width:30px;height:30px;border:1px solid var(--border);background:var(--panel);border-radius:var(--r);color:var(--text2);display:flex;align-items:center;justify-content:center;transition:background .15s ease-out}
+.iconbtn:hover{background:var(--hover)}
+.seg{display:flex;border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.seg button{border:0;background:var(--panel);color:var(--muted);font-size:11px;padding:6px 10px}
+.seg button.on{background:var(--sel);color:var(--text);font-weight:500}
+
+/* ===== 中栏主体 ===== */
+.main{flex:1;overflow:auto;padding:14px 16px}
+.stages{display:flex;align-items:center;gap:0;margin-bottom:14px;border:1px solid var(--border);border-radius:var(--r);background:var(--panel);padding:10px 14px}
+.stage-it{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text2)}
+.stage-it .sd{width:7px;height:7px;border-radius:50%;flex:none}
+.stage-it b{font-weight:500;color:var(--text)}
+.stage-it .stx{color:var(--muted);font-size:11px}
+.stage-link{flex:1;height:1px;background:var(--border);margin:0 12px;min-width:16px}
+.toolbar{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.toolbar h2{font-size:15px;font-weight:700}
+.toolbar .meta{color:var(--muted);font-size:12px}
+.toolbar .sp{flex:1}
+.btn{border:1px solid var(--border);background:var(--panel);color:var(--text);padding:6px 14px;border-radius:var(--r);font-size:12px;transition:background .15s ease-out}
+.btn:hover{background:var(--hover)}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:var(--pri-text);font-weight:500}
+.btn.pri:hover{background:var(--pri-hover)}
+.btn:disabled{opacity:.45;cursor:default}
+
+/* ===== 分镜表 ===== */
+.tbl{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.tblwrap{border:1px solid var(--border);border-radius:var(--r);overflow:auto;background:var(--panel)}
+.tblwrap table{width:100%;border-collapse:collapse}
+.tbl th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:400;text-align:left;padding:7px 12px;border-bottom:1px solid var(--border);white-space:nowrap;font-size:11.5px;z-index:1}
+.tbl td{padding:7px 12px;border-bottom:1px solid var(--border2);vertical-align:middle;font-size:12.5px}
+[data-density="comfortable"] .tbl td{padding:12px 12px;font-size:13.5px}
+[data-density="comfortable"] .tbl th{padding:10px 12px}
+tr.row{cursor:pointer;transition:background .12s ease-out}
+tr.row:hover{background:var(--hover)}
+tr.row.sel{background:var(--sel)}
+tr.row.rej td:first-child{box-shadow:inset 3px 0 0 var(--rej)}
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:2px 8px;border-radius:4px;white-space:nowrap}
+.st::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.st.p{color:var(--ok);background:var(--ok-bg)}
+.st.r{color:var(--rej);background:var(--rej-bg)}
+.dim{color:var(--text2)}
+.mut{color:var(--muted)}
+tr.detail td{padding:0;border-bottom:1px solid var(--border2);background:var(--panel2)}
+.dwrap{display:grid;grid-template-columns:280px 1fr;gap:16px;padding:14px 16px;animation:fadein .18s ease-out}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.thumb{aspect-ratio:16/9;border-radius:var(--r);border:1px solid var(--border);display:flex;flex-direction:column;justify-content:space-between;padding:8px 10px;font-size:11px}
+.thumb .tn{display:flex;justify-content:space-between;opacity:.75}
+.thumb .tc{align-self:center;font-size:12px;text-align:center;line-height:1.5;font-weight:500}
+.kv{display:grid;grid-template-columns:56px 1fr;gap:5px 12px;font-size:12px;align-content:start}
+.kv .k{color:var(--muted)}
+.kv .v{color:var(--text);line-height:1.5}
+.rejbox{border:1px solid var(--rej-bd);background:var(--rej-bg);border-radius:var(--r);padding:9px 12px;margin-top:10px;font-size:12px;line-height:1.6}
+.rejbox .rc{color:var(--rej);font-weight:500;font-family:var(--mono);font-size:11px}
+.rejbox .rd{color:var(--text2);margin:4px 0}
+.rejbox .rf{color:var(--ok)}
+.okbox{border:1px solid var(--ok-bd);background:var(--ok-bg);border-radius:var(--r);padding:9px 12px;margin-top:10px;font-size:12px;line-height:1.6;color:var(--text2)}
+.okbox b{color:var(--ok);font-weight:500}
+
+/* ===== 资产详情视图 ===== */
+.assetview{animation:fadein .18s ease-out}
+.av-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.av-head h2{font-size:15px;font-weight:700}
+.av-tag{font-size:11px;color:var(--text2);border:1px solid var(--border);padding:2px 8px;border-radius:4px;background:var(--panel)}
+.av-grid{display:grid;grid-template-columns:300px 1fr;gap:16px}
+.av-ref{aspect-ratio:3/4;border-radius:var(--r);border:1px solid var(--border);display:flex;flex-direction:column;justify-content:space-between;padding:10px 12px;font-size:11px;color:var(--text2)}
+.av-ref .c{align-self:center;text-align:center;font-size:13px;font-weight:500;color:var(--text)}
+.av-note{border:1px solid var(--border);border-radius:var(--r);background:var(--panel);padding:12px 14px;font-size:12px;line-height:1.7;color:var(--text2);margin-bottom:12px}
+.av-note b{color:var(--text);font-weight:500}
+.av-shots{border:1px solid var(--border);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.av-shots .h{padding:8px 14px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--border2);background:var(--panel2)}
+.av-shot{display:flex;align-items:center;gap:10px;padding:7px 14px;border-bottom:1px solid var(--border2);font-size:12px;cursor:pointer}
+.av-shot:last-child{border-bottom:0}
+.av-shot:hover{background:var(--hover)}
+.av-shot .n{font-family:var(--mono);color:var(--muted);width:24px}
+
+/* ===== 底栏 ===== */
+.statusbar{flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;height:28px;background:var(--panel);border-top:1px solid var(--border);color:var(--muted);font-size:11px}
+.statusbar .ev{font-family:var(--mono)}
+.statusbar .sp{flex:1}
+
+/* ===== 右栏：Agent 聊天 ===== */
+.chat-head{flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;height:48px;border-bottom:1px solid var(--border)}
+.chat-head b{font-size:13px;font-weight:700}
+.chat-head .on{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.chat-head .sub{color:var(--muted);font-size:11px;margin-left:auto}
+.chat-body{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:92%;animation:msgin .2s ease-out}
+@keyframes msgin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.msg.agent{align-self:flex-start}
+.msg.user{align-self:flex-end}
+.msg .who{font-size:10.5px;color:var(--muted);margin-bottom:3px}
+.msg.user .who{text-align:right}
+.bubble{border-radius:8px;padding:9px 12px;font-size:12.5px;line-height:1.65}
+.msg.agent .bubble{background:var(--panel2);border:1px solid var(--border2);color:var(--text)}
+.msg.user .bubble{background:var(--pri);color:var(--pri-text)}
+.bubble .mono{font-size:11.5px}
+.bubble .act{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.bubble .act .btn{padding:5px 12px;font-size:11.5px}
+.chat-input{flex:none;border-top:1px solid var(--border);padding:10px 12px}
+.quick{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.quick button{border:1px solid var(--border);background:var(--panel);color:var(--text2);font-size:11px;padding:3px 10px;border-radius:999px}
+.quick button:hover{background:var(--hover)}
+.inrow{display:flex;gap:8px}
+.inrow input{flex:1;border:1px solid var(--border);border-radius:var(--r);background:var(--panel);color:var(--text);padding:8px 12px;font-size:12.5px;font-family:inherit;outline:none}
+.inrow input:focus{border-color:var(--muted)}
+.inrow .send{border:0;background:var(--pri);color:var(--pri-text);border-radius:var(--r);padding:0 14px;font-size:12px}
+
+/* ===== toast ===== */
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:999;background:var(--pri);color:var(--pri-text);padding:9px 18px;border-radius:var(--r);font-size:12.5px;box-shadow:0 4px 16px rgba(0,0,0,.18);animation:toastin .2s ease-out;max-width:80vw}
+@keyframes toastin{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+
+@media (max-width:1180px){.app{grid-template-columns:220px minmax(0,1fr)}.right{display:none}}
+@media (max-width:820px){.app{grid-template-columns:1fr}.left{display:none}.dwrap,.av-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ===== 左栏：资产库 ===== -->
+  <aside class="left">
+    <div class="proj">
+      <div class="brand">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none"><rect x="1" y="1" width="18" height="18" rx="4" stroke="currentColor" stroke-width="1.5"/><path d="M6 13V7l4 4 4-4v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <b>漫剧生产线</b>
+      </div>
+      <div class="card">
+        <div class="pn">青霄宗 · 废柴觉醒</div>
+        <div class="pm">第 1 集 · 目标 62.5s · 14 镜</div>
+      </div>
+    </div>
+    <div class="tree" id="tree"></div>
+    <div class="left-foot">资产跨镜共享 reference · 一致性锚点</div>
+  </aside>
+
+  <!-- ===== 中栏 ===== -->
+  <div class="center">
+    <header class="topbar">
+      <span class="run">R20261207-0001</span>
+      <span id="gatechip"></span>
+      <span class="sp"></span>
+      <span class="bud">预估 <b>513</b> · 预占 <b>41</b> · 余额 <b>87</b></span>
+      <div class="seg" role="group" aria-label="密度">
+        <button id="d-compact" class="on" onclick="setDensity('compact')">紧凑</button>
+        <button id="d-comfort" onclick="setDensity('comfortable')">舒适</button>
+      </div>
+      <button class="iconbtn" id="themebtn" onclick="toggleTheme()" aria-label="切换亮暗"></button>
+    </header>
+    <main class="main" id="main"></main>
+    <footer class="statusbar">
+      <span class="ev" id="evline"></span>
+      <span class="sp"></span>
+      <span>事件回放可恢复 · 幂等键已派生</span>
+    </footer>
+  </div>
+
+  <!-- ===== 右栏：Agent ===== -->
+  <aside class="right">
+    <div class="chat-head">
+      <span class="on"></span><b>生产助手</b>
+      <span class="sub">编排 · 分镜子图</span>
+    </div>
+    <div class="chat-body" id="chat"></div>
+    <div class="chat-input">
+      <div class="quick">
+        <button onclick="quickCmd('重出第5镜')">重出第5镜</button>
+        <button onclick="quickCmd('查看预算')">查看预算</button>
+        <button onclick="quickCmd('导出分镜表')">导出分镜表</button>
+      </div>
+      <div class="inrow">
+        <input id="cmd" placeholder="给生产助手下指令…" onkeydown="if(event.key==='Enter')sendCmd()">
+        <button class="send" onclick="sendCmd()">发送</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+/* ===== 数据：青霄宗 第一集 ===== */
+const SHOTS=[
+ {n:1,size:"远景",cam:"CAM1",mv:"固定 · 交代宗门全貌",dur:5.0,start:"晨雾中的青霄宗山门",end:"云海翻涌，殿宇隐现",prop:"—",chars:"—",scn:"@SCN_山门",ok:true},
+ {n:2,size:"中景",cam:"CAM2",mv:"缓推 · 引入主角处境",dur:4.5,start:"沈青梧跪在大殿外石阶",end:"指尖攥紧衣角",prop:"@PRP_玄铁令(地面)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:3,size:"近景",cam:"CAM2",mv:"固定 · 压迫感",dur:4.0,start:"赵衡居高临下俯视",end:"嘴角挑起冷笑",prop:"—",chars:"@CHR_赵衡",scn:"@SCN_大殿",ok:true},
+ {n:4,size:"中景",cam:"CAM3",mv:"横移 · 冲突升级",dur:4.5,start:"赵衡拔剑指向沈青梧",end:"剑尖停在肩前三寸",prop:"@PRP_佩剑(赵衡)",chars:"@CHR_赵衡 @CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:5,size:"特写",cam:"CAM3",mv:"急推 · 情绪爆点",dur:4.0,start:"沈青梧拔剑出鞘",end:"剑身映出眼睛",prop:"@PRP_断剑(沈青梧)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:false,rule:"SHOT-ADJ-DUP-ACTION",why:"与第 4 镜重复「拔剑」动作，相邻镜同动作生成后观感跳帧",fix:"第 5 镜改为「握紧断剑」的反应特写，拔剑动作只保留第 4 镜"},
+ {n:6,size:"全景",cam:"CAM1",mv:"缓拉 · 众人围观",dur:5.0,start:"殿前弟子窃窃私语",end:"人群让出半圆空地",prop:"—",chars:"群演",scn:"@SCN_大殿",ok:true},
+ {n:7,size:"中景",cam:"CAM4",mv:"固定 · 对峙",dur:4.5,start:"两人相对而立",end:"风卷起衣摆",prop:"@PRP_玄铁令(地面)",chars:"@CHR_沈青梧 @CHR_赵衡",scn:"@SCN_大殿",ok:true},
+ {n:8,size:"近景",cam:"CAM2",mv:"缓推 · 觉醒前兆",dur:4.0,start:"沈青梧掌心泛起微光",end:"瞳孔收缩",prop:"—",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:9,size:"特写",cam:"CAM3",mv:"急推 · 觉醒瞬间",dur:4.5,start:"沈青梧睁眼、抬剑、震碎地面石板",end:"气浪掀开尘雾",prop:"@PRP_断剑(沈青梧)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:false,rule:"SHOT-ONE-ACTION",why:"一镜内 3 个动作（睁眼/抬剑/震地），单镜生成必然废片",fix:"拆为两镜：本镜只保留「睁眼」，抬剑与震地并入第 10 镜起势"},
+ {n:10,size:"全景",cam:"CAM1",mv:"环绕 · 气势逆转",dur:5.5,start:"气浪以沈青梧为中心扩散",end:"赵衡后退半步",prop:"@PRP_佩剑(赵衡)",chars:"@CHR_沈青梧 @CHR_赵衡",scn:"@SCN_大殿",ok:true},
+ {n:11,size:"中景",cam:"CAM4",mv:"固定 · 反转落点",dur:4.5,start:"玄铁令悬浮飞入沈青梧掌心",end:"令牌纹路亮起",prop:"@PRP_玄铁令(沈青梧)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:12,size:"近景",cam:"CAM2",mv:"缓推 · 众人反应",dur:4.0,start:"长老霍然起身",end:"袖袍带翻茶盏",prop:"—",chars:"@CHR_长老",scn:"@SCN_大殿",ok:true},
+ {n:13,size:"特写",cam:"CAM3",mv:"固定 · 主角宣言",dur:4.5,start:"沈青梧抬眼直视赵衡",end:"目光如刃",prop:"@PRP_玄铁令(沈青梧)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:14,size:"远景",cam:"CAM1",mv:"缓拉 · 收尾留钩",dur:5.5,start:"山门钟声惊起飞鸟",end:"云层裂开一线天光",prop:"—",chars:"—",scn:"@SCN_山门",ok:true}
+];
+const TOTAL=SHOTS.reduce((s,x)=>s+x.dur,0);
+const ASSETS=[
+ {g:"剧本",items:[{id:"script-ep1",name:"第 1 集 · 废柴觉醒",sub:"14 镜",type:"剧本",desc:"由故事开发阶段产出，含逐镜起止态与台词时间轴。"}]},
+ {g:"角色",items:[
+   {id:"chr-shen",name:"沈青梧",sub:"主角",type:"角色",key:"沈青梧",desc:"废柴弟子，断剑认主后觉醒。跨镜锁定：灰白粗布衣、左眉旧疤、断剑随身。"},
+   {id:"chr-zhao",name:"赵衡",sub:"反派",type:"角色",key:"赵衡",desc:"内门首席，倨傲。跨镜锁定：玄色锦袍、银冠、佩剑。"},
+   {id:"chr-elder",name:"长老",sub:"配角",type:"角色",key:"长老",desc:"执法长老，见证反转。跨镜锁定：青灰道袍、白须。"}]},
+ {g:"场景",items:[
+   {id:"scn-gate",name:"青霄宗山门",sub:"2 镜",type:"场景",key:"山门",desc:"晨雾云海，殿宇隐现。首尾镜复用同一参考。"},
+   {id:"scn-hall",name:"大殿前广场",sub:"12 镜",type:"场景",key:"大殿",desc:"石阶、青石板地面、围观弟子。主冲突场景。"}]},
+ {g:"道具",items:[
+   {id:"prp-token",name:"玄铁令",sub:"4 镜",type:"道具",key:"玄铁令",desc:"认主信物，纹路亮起为觉醒信号。地面→掌心两个状态。"},
+   {id:"prp-sword",name:"断剑",sub:"2 镜",type:"道具",key:"断剑",desc:"沈青梧随身断剑，剑身映眼为情绪爆点。"},
+   {id:"prp-blade",name:"佩剑（赵衡）",sub:"2 镜",type:"道具",key:"佩剑",desc:"赵衡佩剑，拔剑指向主角。"}]},
+ {g:"分集",items:[{id:"ep-1",name:"第 1 集 · 废柴觉醒",sub:"62.5s",type:"分集",desc:"本集为样片集，验证全链路后批量投产。"}]}
+];
+const state={open:{},gate:"waiting",revised:false,view:"board",asset:null,treeClosed:{},chat:[
+ {role:"agent",text:"剧本分析完成：第 1 集「废柴觉醒」编译出 <b>14 镜</b>，合计 <span class='mono'>62.5s</span>，落在 20–97s 目标区间。"},
+ {role:"agent",text:"判据重判（70 条）：12 镜通过，<b>2 镜打回</b>——第 5 镜 <span class='mono'>SHOT-ADJ-DUP-ACTION</span>（与第 4 镜重复拔剑），第 9 镜 <span class='mono'>SHOT-ONE-ACTION</span>（一镜三动作）。",act:"revise"},
+ {role:"agent",text:"预算预估：全集 <span class='mono'>513</span> 积分（21 图 + 15 视频），样片门先预占 <span class='mono'>41</span>。修订完成后等你放行。"}
+]};
+
+/* ===== 工具 ===== */
+function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
+function rejCount(){return SHOTS.filter(s=>!s.ok).length}
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;")}
+function thumbBg(s){const h=(s.n*27)%360;const dark=document.documentElement.dataset.theme==="dark";return dark?`linear-gradient(135deg,hsl(${h},14%,18%),hsl(${(h+40)%360},18%,26%))`:`linear-gradient(135deg,hsl(${h},16%,90%),hsl(${(h+40)%360},20%,82%))`}
+function thumbFg(s){return document.documentElement.dataset.theme==="dark"?"#d4d4d4":"#404040"}
+
+/* ===== 动作 ===== */
+function doRevise(){
+ if(state.revised)return;
+ state.revised=true;
+ SHOTS.forEach(s=>{if(!s.ok){s.ok=true;s.wasRej=true}});
+ state.chat.push({role:"user",text:"定向修订第 5、9 镜"});
+ state.chat.push({role:"agent",text:"修订完成：第 5 镜改为「握紧断剑」反应特写，第 9 镜只保留「睁眼」。70 条判据重判<b>全部通过</b>，其余 12 镜冻结未动。",act:"approve"});
+ toast("定向修订完成：第 5、9 镜已重写，判据重判全部通过");
+ render();
+}
+function doApprove(){
+ if(!state.revised){toast("还有 2 个镜头被打回，先完成定向修订再放行");return}
+ if(state.gate==="approved")return;
+ state.gate="approved";
+ state.chat.push({role:"user",text:"确认分镜 · 放行"});
+ state.chat.push({role:"agent",text:"人工门已放行。分镜进入媒体生成阶段，样片门先出第 1 镜（预占 <span class='mono'>41</span> 积分），满意后再放行全量 <span class='mono'>513</span>。"});
+ toast("人工门已放行：分镜进入出图出片阶段");
+ render();
+}
+function toggleRow(n){state.open[n]=!state.open[n];render()}
+function openAsset(id){state.view="asset";state.asset=id;render()}
+function backBoard(){state.view="board";state.asset=null;render()}
+function toggleGroup(g){state.treeClosed[g]=!state.treeClosed[g];render()}
+function setDensity(d){document.documentElement.dataset.density=d;document.getElementById('d-compact').classList.toggle('on',d==='compact');document.getElementById('d-comfort').classList.toggle('on',d==='comfortable')}
+function toggleTheme(){const el=document.documentElement;el.dataset.theme=el.dataset.theme==="dark"?"light":"dark";renderThemeBtn();render()}
+function renderThemeBtn(){const dark=document.documentElement.dataset.theme==="dark";document.getElementById('themebtn').innerHTML=dark?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>':'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'}
+
+/* ===== 聊天指令 ===== */
+function pushAgent(text){state.chat.push({role:"agent",text});render()}
+function quickCmd(t){state.chat.push({role:"user",text:t});handleCmd(t)}
+function sendCmd(){const inp=document.getElementById('cmd');const t=inp.value.trim();if(!t)return;inp.value='';state.chat.push({role:"user",text:esc(t)});handleCmd(t)}
+function handleCmd(t){
+ if(/重出|修订/.test(t)&&/5|五/.test(t)){
+   if(!state.revised){pushAgent("第 5 镜当前被打回：<span class='mono'>SHOT-ADJ-DUP-ACTION</span>，与第 4 镜重复拔剑。建议改为「握紧断剑」反应特写。点击下方按钮执行定向修订。");state.chat[state.chat.length-1].act="revise";render()}
+   else pushAgent("第 5 镜已是修订后的版本（握紧断剑反应特写），判据通过。如需再改，走定向修订流程，其余镜头保持冻结。");
+ }else if(/预算|积分|费用/.test(t)){
+   pushAgent("本集预算：上限 <span class='mono'>600</span>，预估 <span class='mono'>513</span>（21 图 × 12 + 15 视频 × 19），样片预占 <span class='mono'>41</span>，余额 <span class='mono'>87</span>。超预算自动刹车，不会静默烧钱。");
+ }else if(/导出/.test(t)){
+   pushAgent("分镜表导出为 JSON + CSV（mock）：含逐镜起止态、机位、时长与判据结果，可直接交给出图出片子图。");
+ }else if(/放行|确认/.test(t)){
+   if(state.revised&&state.gate!=="approved")doApprove();
+   else if(!state.revised)pushAgent("还有 2 镜被打回，先完成定向修订才能放行。");
+   else pushAgent("人工门已放行，媒体生成阶段进行中。");
+ }else{
+   pushAgent("收到（mock）：真实链路里这条指令会路由到对应编排节点。可以试试「重出第5镜」「查看预算」，或直接点气泡里的按钮。");
+ }
+}
+
+/* ===== 渲染 ===== */
+function renderTree(){
+ document.getElementById('tree').innerHTML=ASSETS.map(g=>`
+ <div class="tgroup ${state.treeClosed[g.g]?'closed':''}">
+  <button class="tg-head" onclick="toggleGroup('${g.g}')"><span class="arr">▼</span><span>${g.g}</span><span class="cnt">${g.items.length}</span></button>
+  <div class="tg-body">${g.items.map(it=>`
+   <button class="titem ${state.asset===it.id?'on':''}" onclick="openAsset('${it.id}')"><span class="ic">${it.type==='角色'?'◉':it.type==='场景'?'▦':it.type==='道具'?'◈':'▤'}</span><span>${it.name}</span><span class="sub">${it.sub}</span></button>`).join('')}
+  </div>
+ </div>`).join('');
+}
+function renderStages(){
+ const b=state.gate==="approved";
+ const st=[
+  ["市场分析","完成","var(--ok)"],
+  ["故事开发","完成","var(--ok)"],
+  ["分镜与资产",b?"已放行":(state.revised?"待放行":"2 镜打回"),b?"var(--ok)":"var(--wait)"],
+  ["媒体生成",b?"样片生成中":"等待",b?"var(--wait)":"var(--idle)"]
+ ];
+ return `<div class="stages">${st.map((s,i)=>`${i?'<span class="stage-link"></span>':''}<span class="stage-it"><span class="sd" style="background:${s[2]}"></span><b>${s[0]}</b><span class="stx">${s[1]}</span></span>`).join('')}</div>`;
+}
+function renderBoard(){
+ const rows=SHOTS.map(x=>{
+  const open=state.open[x.n];
+  let detail='';
+  if(open){
+   detail=`<tr class="detail"><td colspan="7"><div class="dwrap">
+    <div class="thumb" style="background:${thumbBg(x)};color:${thumbFg(x)}">
+     <div class="tn"><span>${x.cam} · ${x.dur.toFixed(1)}s</span><span>${x.scn}</span></div>
+     <div class="tc">${x.start}</div>
+     <div class="tn"><span>首帧参考 · mock</span><span>${x.chars}</span></div>
+    </div>
+    <div>
+     <div class="kv">
+      <span class="k">运动</span><span class="v">${x.mv}</span>
+      <span class="k">起始态</span><span class="v">${x.start}</span>
+      <span class="k">结束态</span><span class="v">${x.end}</span>
+      <span class="k">道具</span><span class="v">${x.prop}</span>
+      <span class="k">角色</span><span class="v">${x.chars}</span>
+     </div>
+     ${x.ok?(x.wasRej?'<div class="okbox"><b>已定向修订</b> · 本镜为重写版本，其余 12 镜冻结未动。</div>':''):`<div class="rejbox"><div class="rc">${x.rule}</div><div class="rd">${x.why}</div><div class="rf">改法：${x.fix}</div></div>`}
+    </div>
+   </div></td></tr>`;
+  }
+  return `<tr class="row ${open?'sel':''} ${x.ok?'':'rej'}" onclick="toggleRow(${x.n})">
+   <td class="mono">${String(x.n).padStart(2,'0')}</td>
+   <td>${x.size}</td><td class="mono dim">${x.cam}</td>
+   <td class="dim">${x.mv}</td>
+   <td class="mono">${x.dur.toFixed(1)}s</td>
+   <td class="dim">${x.start} → ${x.end}</td>
+   <td>${x.ok?`<span class="st p">${x.wasRej?'修订通过':'通过'}</span>`:'<span class="st r">打回</span>'}</td>
+  </tr>${detail}`;
+ }).join('');
+ return `${renderStages()}
+ <div class="toolbar">
+  <h2>分镜工作台</h2>
+  <span class="meta">14 镜 · ${TOTAL.toFixed(1)}s · 判据 70 条 · ${rejCount()} 镜待修订</span>
+  <span class="sp"></span>
+  <button class="btn" onclick="doRevise()" ${state.revised?'disabled':''}>${state.revised?'已修订':'定向修订第 5、9 镜'}</button>
+  <button class="btn pri" onclick="doApprove()" ${state.gate==='approved'?'disabled':''}>${state.gate==='approved'?'已放行':'确认分镜 · 放行'}</button>
+ </div>
+ <div class="tblwrap"><table class="tbl">
+  <thead><tr><th>镜号</th><th>景别</th><th>机位</th><th>运动 · 动机</th><th>时长</th><th>起止态</th><th>判据</th></tr></thead>
+  <tbody>${rows}</tbody>
+ </table></div>`;
+}
+function renderAsset(){
+ let a=null;ASSETS.forEach(g=>g.items.forEach(it=>{if(it.id===state.asset)a=it}));
+ if(!a)return renderBoard();
+ const used=a.key?SHOTS.filter(s=>(s.chars+s.scn+s.prop).includes(a.key)):SHOTS;
+ const h=(a.id.length*53)%360;const dark=document.documentElement.dataset.theme==="dark";
+ const bg=dark?`linear-gradient(160deg,hsl(${h},14%,20%),hsl(${(h+50)%360},16%,28%))`:`linear-gradient(160deg,hsl(${h},18%,90%),hsl(${(h+50)%360},22%,82%))`;
+ return `<div class="assetview">
+ <div class="av-head">
+  <button class="btn" onclick="backBoard()">← 返回分镜</button>
+  <h2>${a.name}</h2><span class="av-tag">${a.type}</span>
+ </div>
+ <div class="av-grid">
+  <div class="av-ref" style="background:${bg}">
+   <span>参考图 · mock</span><span class="c">${a.name}</span><span>跨镜共享 reference</span>
+  </div>
+  <div>
+   <div class="av-note"><b>一致性锚点</b> · ${a.desc||''}<br>所有引用本资产的镜头共享同一参考，生成时锁定外观，避免跨镜漂移。</div>
+   <div class="av-shots">
+    <div class="h">引用镜头 · ${used.length} 镜</div>
+    ${used.map(s=>`<div class="av-shot" onclick="backBoard();toggleRow(${s.n})"><span class="n">${String(s.n).padStart(2,'0')}</span><span>${s.size} · ${s.mv}</span><span class="mono mut" style="margin-left:auto">${s.dur.toFixed(1)}s</span>${s.ok?'':'<span class="st r">打回</span>'}</div>`).join('')||'<div class="av-shot"><span class="mut">暂无引用</span></div>'}
+   </div>
+  </div>
+ </div>
+ </div>`;
+}
+function renderChat(){
+ const el=document.getElementById('chat');
+ el.innerHTML=state.chat.map(m=>`
+ <div class="msg ${m.role}">
+  <div class="who">${m.role==='agent'?'生产助手':'我'}</div>
+  <div class="bubble">${m.text}${m.act==='revise'&&!state.revised?'<div class="act"><button class="btn pri" onclick="doRevise()">定向修订第 5、9 镜</button></div>':''}${m.act==='approve'&&state.revised&&state.gate!=='approved'?'<div class="act"><button class="btn pri" onclick="doApprove()">确认分镜 · 放行</button></div>':''}</div>
+ </div>`).join('');
+ el.scrollTop=el.scrollHeight;
+}
+function render(){
+ renderTree();
+ document.getElementById('main').innerHTML=state.view==='asset'?renderAsset():renderBoard();
+ document.getElementById('gatechip').outerHTML=state.gate==='approved'?'<span id="gatechip" class="chip ok">已放行</span>':'<span id="gatechip" class="chip gate">待人工确认</span>';
+ document.getElementById('evline').textContent=state.gate==='approved'?'seq 44 · DISPATCH media.sample':(state.revised?'seq 43 · SUCCEED shot.rewrite':'seq 42 · INSUFFICIENT 第5/9镜');
+ renderChat();
+}
+renderThemeBtn();
+render();
+</script>
+</body>
+</html>

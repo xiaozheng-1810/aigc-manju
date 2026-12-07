@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>分镜工作台 · 三方向原型</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@400;600;700;900&display=swap">
+<style>
+/* ===== 基础 ===== */
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:"Noto Sans SC",-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#111;color:#eee;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer}
+#stage{min-height:100vh}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(128,128,128,.35);border-radius:4px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== Picker（规范原样，勿改） ===== */
+.proto-picker{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px;background:rgba(10,10,10,.82);-webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 8px 24px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.12);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px;line-height:1;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+.proto-picker-highlight{position:absolute;top:4px;left:0;height:28px;border-radius:999px;background:rgba(255,255,255,.12)}
+.proto-picker[data-ready] .proto-picker-highlight{transition:transform 250ms cubic-bezier(.23,1,.32,1),width 250ms cubic-bezier(.23,1,.32,1)}
+@media (prefers-reduced-motion:reduce){.proto-picker[data-ready] .proto-picker-highlight{transition:none}}
+.proto-picker-item{position:relative;display:flex;align-items:center;height:28px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:rgba(255,255,255,.55);font:inherit;cursor:pointer;transition:color 150ms ease-out,transform 160ms cubic-bezier(.23,1,.32,1)}
+@media (hover:hover) and (pointer:fine){.proto-picker-item:hover{color:rgba(255,255,255,.85)}}
+.proto-picker-item:active{transform:scale(.97)}
+.proto-picker-item:focus-visible{outline:2px solid rgba(255,255,255,.4);outline-offset:2px}
+.proto-picker-item[data-active]{color:#fff}
+.proto-picker-divider{width:1px;height:16px;margin:0 4px;background:rgba(255,255,255,.12)}
+.proto-picker-replay{padding:0 10px;font-size:14px}
+.proto-picker[data-position="top"]{bottom:auto;top:24px}
+
+/* ===== 共享 toast ===== */
+.toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:2147483646;background:rgba(20,20,22,.92);color:#fff;border:1px solid rgba(255,255,255,.14);padding:10px 18px;border-radius:8px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.35);animation:toastIn .22s ease-out}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+
+/* ============================================================
+   V1 控制台 · 暗色高密度
+   ============================================================ */
+.v1{display:grid;grid-template-columns:216px 1fr 320px;grid-template-rows:48px 1fr 28px;height:100vh;background:#131316;color:#d6d6da;font-size:13px}
+.v1 aside{grid-row:1/4;background:#0e0e11;border-right:1px solid #232329;padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+.v1 .logo{display:flex;align-items:center;gap:8px;padding:4px 8px 14px}
+.v1 .logo svg{flex:none}
+.v1 .logo b{font-size:14px;color:#f0f0f2;font-weight:700;letter-spacing:.5px}
+.v1 .proj{margin:0 4px 12px;padding:8px 10px;background:#1a1a20;border:1px solid #26262e;border-radius:6px}
+.v1 .proj .pn{color:#f0f0f2;font-weight:500;font-size:13px}
+.v1 .proj .pm{color:#8a8a94;font-size:11px;margin-top:3px}
+.v1 .nav-sec{color:#66666e;font-size:11px;padding:10px 8px 4px}
+.v1 .nav-it{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;color:#a8a8b0;border:0;background:none;width:100%;text-align:left;font-size:13px}
+.v1 .nav-it:hover{background:#1b1b21;color:#e8e8ea}
+.v1 .nav-it.on{background:#22222a;color:#f5c66b}
+.v1 .nav-it .dot{width:6px;height:6px;border-radius:50%;flex:none}
+.v1 header{grid-column:2/4;display:flex;align-items:center;gap:14px;padding:0 16px;background:#17171b;border-bottom:1px solid #232329}
+.v1 header .run{color:#f0f0f2;font-weight:500}
+.v1 header .chip{padding:2px 8px;border-radius:4px;font-size:11px;border:1px solid}
+.v1 .chip.gate{color:#f5c66b;border-color:#5a4a22;background:#2a2312}
+.v1 .chip.ok{color:#7dd88f;border-color:#2a4a32;background:#15241a}
+.v1 header .sp{flex:1}
+.v1 header .bud{color:#8a8a94;font-size:12px}
+.v1 header .bud b{color:#e8e8ea;font-weight:500}
+.v1 main{overflow:auto;padding:12px 16px}
+.v1 .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.v1 .toolbar h2{font-size:14px;color:#f0f0f2;font-weight:500}
+.v1 .toolbar .meta{color:#77777f;font-size:12px}
+.v1 .toolbar .sp{flex:1}
+.v1 .btn{border:1px solid #2e2e36;background:#1d1d24;color:#d6d6da;padding:6px 14px;border-radius:6px;font-size:12px;transition:background .15s ease-out}
+.v1 .btn:hover{background:#26262e}
+.v1 .btn.pri{background:#8a6420;border-color:#a87c2c;color:#fff}
+.v1 .btn.pri:hover{background:#9a7228}
+.v1 .btn:disabled{opacity:.45;cursor:default}
+.v1 table{width:100%;border-collapse:collapse;font-size:12.5px}
+.v1 th{position:sticky;top:0;background:#17171b;color:#77777f;font-weight:400;text-align:left;padding:7px 10px;border-bottom:1px solid #26262e;white-space:nowrap}
+.v1 td{padding:7px 10px;border-bottom:1px solid #1d1d23;vertical-align:top}
+.v1 tr.row{cursor:pointer;transition:background .12s ease-out}
+.v1 tr.row:hover{background:#1a1a20}
+.v1 tr.row.sel{background:#20202a}
+.v1 tr.row.rej td:first-child{box-shadow:inset 3px 0 0 #d05a4e}
+.v1 .st{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:2px 8px;border-radius:4px}
+.v1 .st.p{color:#7dd88f;background:#15241a}
+.v1 .st.r{color:#e88a80;background:#2c1715}
+.v1 .mono{font-variant-numeric:tabular-nums;color:#a8a8b0}
+.v1 .dim{color:#77777f}
+.v1 .insp{background:#17171b;border-left:1px solid #232329;overflow:auto;padding:14px}
+.v1 .insp h3{font-size:13px;color:#f0f0f2;font-weight:500;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.v1 .thumb{aspect-ratio:16/9;border-radius:6px;border:1px solid #2a2a32;display:flex;flex-direction:column;justify-content:space-between;padding:8px 10px;margin-bottom:12px;font-size:11px;color:#c8c8cc}
+.v1 .thumb .tn{display:flex;justify-content:space-between;color:#9a9aa2}
+.v1 .thumb .tc{align-self:center;font-size:12px;color:#e8e8ea;text-align:center;line-height:1.5}
+.v1 .kv{display:grid;grid-template-columns:64px 1fr;gap:6px 10px;font-size:12px;margin-bottom:12px}
+.v1 .kv .k{color:#77777f}
+.v1 .kv .v{color:#d6d6da}
+.v1 .rejbox{border:1px solid #4a2620;background:#211311;border-radius:6px;padding:10px 12px;margin-bottom:12px}
+.v1 .rejbox .rc{color:#e88a80;font-size:11px;font-weight:500;letter-spacing:.3px}
+.v1 .rejbox .rd{color:#d6c8c6;font-size:12px;margin:6px 0;line-height:1.6}
+.v1 .rejbox .rf{color:#9ad0a8;font-size:12px;line-height:1.6}
+.v1 footer{grid-column:2/4;display:flex;align-items:center;gap:16px;padding:0 16px;background:#0e0e11;border-top:1px solid #232329;color:#66666e;font-size:11px}
+.v1 footer .ev{color:#8a8a94}
+.v1 footer .sp{flex:1}
+@media (max-width:1100px){.v1{grid-template-columns:180px 1fr}.v1 .insp{display:none}.v1 header,.v1 footer{grid-column:2/3}}
+
+/* ============================================================
+   V2 水墨长卷 · 宣纸浅色
+   ============================================================ */
+.v2{min-height:100vh;background:#f6f3ee;color:#26221c;font-family:"Noto Serif SC","Noto Sans SC",serif}
+.v2 .wrap{max-width:880px;margin:0 auto;padding:0 28px 120px}
+.v2 .masthead{position:sticky;top:0;z-index:10;background:rgba(246,243,238,.94);backdrop-filter:blur(8px);border-bottom:1px solid #ddd6c8;padding:20px 0 14px;display:flex;align-items:flex-end;gap:16px}
+.v2 .masthead .t{flex:1}
+.v2 .masthead h1{font-size:26px;font-weight:900;letter-spacing:2px;color:#1c1a17}
+.v2 .masthead .sub{font-size:13px;color:#8a8272;margin-top:6px;font-family:"Noto Sans SC",sans-serif}
+.v2 .seal{flex:none;width:52px;height:52px;border:2.5px solid #9e2b25;border-radius:6px;color:#9e2b25;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;line-height:1.25;text-align:center;transform:rotate(-4deg);opacity:.88}
+.v2 .summary{display:flex;gap:28px;padding:18px 2px;border-bottom:1px dashed #d8d0c0;font-family:"Noto Sans SC",sans-serif;font-size:13px;color:#6a6252;flex-wrap:wrap}
+.v2 .summary b{color:#26221c;font-weight:600;font-variant-numeric:tabular-nums}
+.v2 .acts{display:flex;gap:12px;padding:18px 0 6px;font-family:"Noto Sans SC",sans-serif}
+.v2 .abtn{border:1px solid #26221c;background:#26221c;color:#f6f3ee;padding:9px 22px;font-size:13px;border-radius:2px;letter-spacing:1px;transition:opacity .15s ease-out}
+.v2 .abtn:hover{opacity:.85}
+.v2 .abtn.ghost{background:none;color:#26221c}
+.v2 .abtn.ghost:hover{background:#ece7dd}
+.v2 .abtn:disabled{opacity:.4;cursor:default}
+.v2 .scroll{padding-top:14px}
+.v2 .shot{position:relative;border-bottom:1px solid #e4ddd0;padding:22px 4px 22px 86px;cursor:pointer;transition:background .15s ease-out;animation:v2in .4s ease-out backwards}
+.v2 .shot:hover{background:#efeae1}
+@keyframes v2in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.v2 .shot .no{position:absolute;left:8px;top:20px;font-size:30px;font-weight:900;color:#c8bfa8;line-height:1;writing-mode:vertical-rl;letter-spacing:4px}
+.v2 .shot.rej .no{color:#9e2b25}
+.v2 .shot .head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.v2 .shot .head .size{font-size:17px;font-weight:700;color:#1c1a17}
+.v2 .shot .head .cam{font-family:"Noto Sans SC",sans-serif;font-size:12px;color:#8a8272;border:1px solid #d8d0c0;padding:1px 8px;border-radius:2px}
+.v2 .shot .head .dur{margin-left:auto;font-family:"Noto Sans SC",sans-serif;font-size:13px;color:#6a6252;font-variant-numeric:tabular-nums}
+.v2 .shot .mv{font-size:14px;color:#4a443a;margin-top:8px;line-height:1.7}
+.v2 .shot .states{display:flex;gap:18px;margin-top:8px;font-size:13px;color:#8a8272;font-family:"Noto Sans SC",sans-serif;flex-wrap:wrap}
+.v2 .shot .states b{color:#4a443a;font-weight:500}
+.v2 .shot .stamp{position:absolute;right:10px;top:18px;width:44px;height:44px;border:2px solid #9e2b25;border-radius:50%;color:#9e2b25;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:900;transform:rotate(8deg);opacity:.85}
+.v2 .shot .why{margin-top:12px;border-left:3px solid #9e2b25;background:#f1e7e0;padding:10px 14px;font-family:"Noto Sans SC",sans-serif;font-size:13px;line-height:1.7;color:#5a4a42}
+.v2 .shot .why .fix{color:#3e6b4a;margin-top:4px}
+.v2 .shot .detail{display:none;margin-top:12px;font-family:"Noto Sans SC",sans-serif;font-size:13px;color:#6a6252;line-height:1.8;border-top:1px dashed #d8d0c0;padding-top:10px}
+.v2 .shot.open .detail{display:block}
+.v2 .tail{padding:34px 0 0;text-align:center;color:#b0a890;font-size:13px;letter-spacing:6px}
+@media (max-width:640px){.v2 .shot{padding-left:56px}.v2 .shot .no{font-size:22px}}
+
+/* ============================================================
+   V3 剪辑台 · 预览+时间轴
+   ============================================================ */
+.v3{display:grid;grid-template-rows:46px 1fr 190px;height:100vh;background:#101418;color:#ccd4dc;font-size:13px}
+.v3 header{display:flex;align-items:center;gap:14px;padding:0 16px;background:#151a20;border-bottom:1px solid #232b34}
+.v3 header .tt{font-weight:600;color:#eef2f6;font-size:14px}
+.v3 header .crumb{color:#66788a;font-size:12px}
+.v3 header .sp{flex:1}
+.v3 .v3btn{border:1px solid #2c3844;background:#1b232c;color:#ccd4dc;padding:6px 14px;border-radius:5px;font-size:12px;transition:background .15s ease-out}
+.v3 .v3btn:hover{background:#232e3a}
+.v3 .v3btn.pri{background:#2e5f8a;border-color:#3a76ac;color:#fff}
+.v3 .v3btn.pri:hover{background:#356d9e}
+.v3 .v3btn:disabled{opacity:.45;cursor:default}
+.v3 .mid{display:grid;grid-template-columns:1fr 300px;overflow:hidden}
+.v3 .stagearea{display:flex;flex-direction:column;padding:16px;gap:10px;overflow:auto}
+.v3 .preview{aspect-ratio:16/9;max-height:52vh;margin:0 auto;width:100%;max-width:860px;border-radius:8px;border:1px solid #2c3844;display:flex;flex-direction:column;justify-content:space-between;padding:12px 16px;position:relative;overflow:hidden}
+.v3 .preview .ph{display:flex;justify-content:space-between;font-size:12px;color:#9fb0c0}
+.v3 .preview .pc{align-self:center;text-align:center;color:#eef2f6;font-size:15px;line-height:1.8;max-width:70%}
+.v3 .preview .pf{display:flex;justify-content:space-between;font-size:11px;color:#7a8c9e}
+.v3 .preview .rejf{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(160,50,42,.9);color:#fff;font-size:11px;padding:3px 12px;border-radius:4px}
+.v3 .under{display:flex;align-items:center;gap:14px;justify-content:center;color:#66788a;font-size:12px}
+.v3 .under .play{width:34px;height:34px;border-radius:50%;border:1px solid #2c3844;background:#1b232c;color:#ccd4dc;display:flex;align-items:center;justify-content:center}
+.v3 .under .play:hover{background:#232e3a}
+.v3 .insp{background:#151a20;border-left:1px solid #232b34;overflow:auto;padding:14px}
+.v3 .insp h3{font-size:13px;color:#eef2f6;font-weight:600;margin-bottom:10px}
+.v3 .kv{display:grid;grid-template-columns:60px 1fr;gap:7px 10px;font-size:12px;margin-bottom:12px}
+.v3 .kv .k{color:#66788a}
+.v3 .kv .v{color:#ccd4dc;line-height:1.5}
+.v3 .rejbox{border:1px solid #55291f;background:#241512;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.7}
+.v3 .rejbox .rc{color:#e8928a;font-weight:600;font-size:11px}
+.v3 .rejbox .rd{color:#d8c8c4;margin:5px 0}
+.v3 .rejbox .rf{color:#93cba4}
+.v3 .gatebox{border:1px solid #2c3844;border-radius:6px;padding:10px 12px;font-size:12px;line-height:1.7;color:#9fb0c0}
+.v3 .gatebox b{color:#f0c470}
+.v3 .timeline{background:#0c1014;border-top:1px solid #232b34;padding:10px 16px 14px;overflow:hidden;display:flex;flex-direction:column;gap:8px}
+.v3 .tlhead{display:flex;align-items:center;gap:14px;color:#66788a;font-size:11px}
+.v3 .tlhead .ruler{flex:1;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.v3 .strip{display:flex;gap:3px;height:96px;align-items:stretch;overflow-x:auto;padding-bottom:4px}
+.v3 .clip{flex:none;border-radius:5px;border:1px solid #2c3844;background:#1b232c;padding:7px 8px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;transition:border-color .12s ease-out,background .12s ease-out;position:relative;overflow:hidden}
+.v3 .clip:hover{background:#222c37}
+.v3 .clip.sel{border-color:#4a90c8;background:#1d2c3a}
+.v3 .clip.rej{border-color:#7a3a30}
+.v3 .clip.rej::after{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:#c05a4e}
+.v3 .clip .cn{font-size:11px;color:#9fb0c0;font-variant-numeric:tabular-nums}
+.v3 .clip .cs{font-size:11px;color:#eef2f6;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.v3 .clip .cd{font-size:10px;color:#66788a;font-variant-numeric:tabular-nums}
+.v3 .tlfoot{display:flex;gap:18px;color:#66788a;font-size:11px}
+.v3 .tlfoot b{color:#9fb0c0;font-weight:500}
+@media (max-width:900px){.v3 .mid{grid-template-columns:1fr}.v3 .insp{display:none}}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<nav class="proto-picker" aria-label="Prototype variants">
+  <span class="proto-picker-highlight" aria-hidden="true"></span>
+  <button class="proto-picker-item" data-active aria-current="true">控制台</button>
+  <button class="proto-picker-item">水墨长卷</button>
+  <button class="proto-picker-item">剪辑台</button>
+  <span class="proto-picker-divider" aria-hidden="true"></span>
+  <button class="proto-picker-item proto-picker-replay" aria-label="Replay animation (R)">↻</button>
+</nav>
+
+<script>
+/* ===== 共享数据：青霄宗 第一集 ===== */
+const SHOTS=[
+ {n:1,size:"远景",cam:"CAM1",mv:"固定 · 交代宗门全貌",dur:5.0,start:"晨雾中的青霄宗山门",end:"云海翻涌，殿宇隐现",prop:"—",chars:"—",scn:"@SCN_山门",ok:true},
+ {n:2,size:"中景",cam:"CAM2",mv:"缓推 · 引入主角处境",dur:4.5,start:"沈青梧跪在大殿外石阶",end:"指尖攥紧衣角",prop:"@PRP_玄铁令(地面)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:3,size:"近景",cam:"CAM2",mv:"固定 · 压迫感",dur:4.0,start:"赵衡居高临下俯视",end:"嘴角挑起冷笑",prop:"—",chars:"@CHR_赵衡",scn:"@SCN_大殿",ok:true},
+ {n:4,size:"中景",cam:"CAM3",mv:"横移 · 冲突升级",dur:4.5,start:"赵衡拔剑指向沈青梧",end:"剑尖停在肩前三寸",prop:"@PRP_佩剑(赵衡)",chars:"@CHR_赵衡 @CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:5,size:"特写",cam:"CAM3",mv:"急推 · 情绪爆点",dur:4.0,start:"沈青梧拔剑出鞘",end:"剑身映出眼睛",prop:"@PRP_断剑(沈青梧)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:false,rule:"SHOT-ADJ-DUP-ACTION",why:"与第 4 镜重复「拔剑」动作，相邻镜同动作生成后观感跳帧",fix:"第 5 镜改为「握紧断剑」的反应特写，拔剑动作只保留第 4 镜"},
+ {n:6,size:"全景",cam:"CAM1",mv:"缓拉 · 众人围观",dur:5.0,start:"殿前弟子窃窃私语",end:"人群让出半圆空地",prop:"—",chars:"群演",scn:"@SCN_大殿",ok:true},
+ {n:7,size:"中景",cam:"CAM4",mv:"固定 · 对峙",dur:4.5,start:"两人相对而立",end:"风卷起衣摆",prop:"@PRP_玄铁令(地面)",chars:"@CHR_沈青梧 @CHR_赵衡",scn:"@SCN_大殿",ok:true},
+ {n:8,size:"近景",cam:"CAM2",mv:"缓推 · 觉醒前兆",dur:4.0,start:"沈青梧掌心泛起微光",end:"瞳孔收缩",prop:"—",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:9,size:"特写",cam:"CAM3",mv:"急推 · 觉醒瞬间",dur:4.5,start:"沈青梧睁眼、抬剑、震碎地面石板",end:"气浪掀开尘雾",prop:"@PRP_断剑(沈青梧)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:false,rule:"SHOT-ONE-ACTION",why:"一镜内 3 个动作（睁眼/抬剑/震地），单镜生成必然废片",fix:"拆为两镜：本镜只保留「睁眼」，抬剑与震地并入第 10 镜起势"},
+ {n:10,size:"全景",cam:"CAM1",mv:"环绕 · 气势逆转",dur:5.5,start:"气浪以沈青梧为中心扩散",end:"赵衡后退半步",prop:"@PRP_佩剑(赵衡)",chars:"@CHR_沈青梧 @CHR_赵衡",scn:"@SCN_大殿",ok:true},
+ {n:11,size:"中景",cam:"CAM4",mv:"固定 · 反转落点",dur:4.5,start:"玄铁令悬浮飞入沈青梧掌心",end:"令牌纹路亮起",prop:"@PRP_玄铁令(沈青梧)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:12,size:"近景",cam:"CAM2",mv:"缓推 · 众人反应",dur:4.0,start:"长老霍然起身",end:"袖袍带翻茶盏",prop:"—",chars:"@CHR_长老",scn:"@SCN_大殿",ok:true},
+ {n:13,size:"特写",cam:"CAM3",mv:"固定 · 主角宣言",dur:4.5,start:"沈青梧抬眼直视赵衡",end:"目光如刃",prop:"@PRP_玄铁令(沈青梧)",chars:"@CHR_沈青梧",scn:"@SCN_大殿",ok:true},
+ {n:14,size:"远景",cam:"CAM1",mv:"缓拉 · 收尾留钩",dur:5.5,start:"山门钟声惊起飞鸟",end:"云层裂开一线天光",prop:"—",chars:"—",scn:"@SCN_山门",ok:true}
+];
+const TOTAL=SHOTS.reduce((s,x)=>s+x.dur,0);
+const state={sel:5,gate:"waiting",revised:false,open:{}};
+const CN=["壹","贰","叁","肆","伍","陆","柒","捌","玖","拾","拾壹","拾贰","拾叁","拾肆"];
+const shotBg=s=>{const h=(s.n*27)%360;return `linear-gradient(135deg,hsl(${h},14%,16%),hsl(${(h+40)%360},18%,24%))`};
+const shotBgLight=s=>{const h=(s.n*27)%360;return `linear-gradient(135deg,hsl(${h},12%,88%),hsl(${(h+40)%360},14%,80%))`};
+function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
+function selShot(n){state.sel=n;rerender()}
+function doRevise(){if(state.revised)return;state.revised=true;SHOTS.forEach(s=>{if(!s.ok){s.ok=true;s.wasRej=true}});toast("定向修订完成：第 5、9 镜已重写，70 条判据重判全部通过");rerender()}
+function doApprove(){if(!state.revised){toast("还有 2 个镜头被打回，先完成定向修订再放行");return}state.gate="approved";toast("人工门已放行：分镜进入出图出片阶段");rerender()}
+function toggleOpen(n){state.open[n]=!state.open[n];rerender()}
+function rejCount(){return SHOTS.filter(s=>!s.ok).length}
+function gateChip(){return state.gate==="approved"?["已放行","ok"]:["待人工确认","gate"]}
+function rerender(){mount(current)}
+
+/* ===== V1 控制台 ===== */
+function renderV1(){
+const s=SHOTS.find(x=>x.n===state.sel)||SHOTS[0];
+const [gt,gc]=gateChip();
+const rows=SHOTS.map(x=>`
+<tr class="row ${x.n===state.sel?'sel':''} ${x.ok?'':'rej'}" onclick="selShot(${x.n})">
+ <td class="mono"><span>${String(x.n).padStart(2,'0')}</span></td>
+ <td><span>${x.size}</span></td><td class="mono"><span>${x.cam}</span></td>
+ <td><span>${x.mv}</span></td>
+ <td class="mono"><span>${x.dur.toFixed(1)}s</span></td>
+ <td class="dim"><span>${x.start} → ${x.end}</span></td>
+ <td>${x.ok?`<span class="st p">${x.wasRej?'修订通过':'通过'}</span>`:`<span class="st r">打回</span>`}</td>
+</tr>`).join('');
+return `<div class="v1">
+<aside>
+ <div class="logo"><svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="1" y="1" width="18" height="18" rx="4" stroke="#f5c66b" stroke-width="1.5"/><path d="M6 13V7l4 4 4-4v6" stroke="#f5c66b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><b>漫剧生产线</b></div>
+ <div class="proj"><div class="pn"><span>青霄宗 · 废柴觉醒</span></div><div class="pm"><span>第 1 集 · 目标 62.5s · 修仙逆袭</span></div></div>
+ <div class="nav-sec"><span>生产阶段</span></div>
+ <button class="nav-it"><span class="dot" style="background:#7dd88f"></span><span>市场分析</span></button>
+ <button class="nav-it"><span class="dot" style="background:#7dd88f"></span><span>故事开发</span></button>
+ <button class="nav-it on"><span class="dot" style="background:#f5c66b"></span><span>分镜与资产</span></button>
+ <button class="nav-it"><span class="dot" style="background:#4a4a52"></span><span>媒体生成</span></button>
+ <div class="nav-sec"><span>管理</span></div>
+ <button class="nav-it"><span>规则块</span></button>
+ <button class="nav-it"><span>评测中心</span></button>
+ <button class="nav-it"><span>对账中心</span></button>
+</aside>
+<header>
+ <span class="run">R20261207-0001</span>
+ <span class="chip ${gc}">${gt}</span>
+ <span class="sp"></span>
+ <span class="bud"><span>预估 <b>513</b> 积分 · 已预占 <b>41</b> · 余额 <b>87</b></span></span>
+</header>
+<main>
+ <div class="toolbar">
+  <h2><span>分镜工作台</span></h2>
+  <span class="meta"><span>14 镜 · ${TOTAL.toFixed(1)}s · 判据 70 条 · ${rejCount()} 镜待修订</span></span>
+  <span class="sp"></span>
+  <button class="btn" onclick="doRevise()" ${state.revised?'disabled':''}>${state.revised?'已修订':'定向修订第 5、9 镜'}</button>
+  <button class="btn pri" onclick="doApprove()" ${state.gate==='approved'?'disabled':''}>${state.gate==='approved'?'已放行':'确认分镜 · 放行'}</button>
+ </div>
+ <table>
+  <thead><tr><th><span>镜号</span></th><th><span>景别</span></th><th><span>机位</span></th><th><span>运动 · 动机</span></th><th><span>时长</span></th><th><span>起止态</span></th><th><span>判据</span></th></tr></thead>
+  <tbody>${rows}</tbody>
+ </table>
+</main>
+<div class="insp">
+ <h3><span>第 ${s.n} 镜 · ${s.size}</span>${s.ok?'':'<span class="st r">打回</span>'}</h3>
+ <div class="thumb" style="background:${shotBg(s)}">
+  <div class="tn"><span>${s.cam} · ${s.dur.toFixed(1)}s</span><span>${s.scn}</span></div>
+  <div class="tc"><span>${s.start}</span></div>
+  <div class="tn"><span><span>首帧参考 · mock</span></span><span>${s.chars}</span></div>
+ </div>
+ <div class="kv">
+  <span class="k"><span>运动</span></span><span class="v"><span>${s.mv}</span></span>
+  <span class="k"><span>起始态</span></span><span class="v"><span>${s.start}</span></span>
+  <span class="k"><span>结束态</span></span><span class="v"><span>${s.end}</span></span>
+  <span class="k"><span>道具</span></span><span class="v"><span>${s.prop}</span></span>
+  <span class="k"><span>角色</span></span><span class="v"><span>${s.chars}</span></span>
+ </div>
+ ${s.ok?'':`<div class="rejbox"><div class="rc"><span>${s.rule}</span></div><div class="rd"><span>${s.why}</span></div><div class="rf"><span>改法：${s.fix}</span></div></div>`}
+ ${s.ok&&s.wasRej?'<div class="rejbox" style="border-color:#2a4a32;background:#15241a"><div class="rc" style="color:#7dd88f"><span>已定向修订</span></div><div class="rd"><span>本镜为重写版本，其余 12 镜冻结未动。</span></div></div>':''}
+</div>
+<footer>
+ <span class="ev"><span>seq 41 · SUCCEED shot.compile</span></span>
+ <span class="ev"><span>seq 42 · INSUFFICIENT 第5/9镜</span></span>
+ <span class="sp"></span>
+ <span><span>事件回放可恢复 · 幂等键已派生</span></span>
+</footer>
+</div>`;
+}
+
+/* ===== V2 水墨长卷 ===== */
+function renderV2(){
+const cards=SHOTS.map((x,i)=>`
+<div class="shot ${x.ok?'':'rej'} ${state.open[x.n]?'open':''}" style="animation-delay:${i*40}ms" onclick="toggleOpen(${x.n})">
+ <div class="no"><span>${CN[i]}</span></div>
+ ${x.ok?'':'<div class="stamp"><span>打回</span></div>'}
+ <div class="head">
+  <span class="size">${x.size} · ${x.mv.split(' · ')[0]}</span>
+  <span class="cam">${x.cam}</span>
+  <span class="dur">${x.dur.toFixed(1)} 秒</span>
+ </div>
+ <div class="mv"><span>${x.mv.split(' · ')[1]||''}——${x.start}，${x.end}。</span></div>
+ <div class="states"><span><span>景：</span><b>${x.scn.replace('@SCN_','')}</b></span><span><span>人：</span><b>${x.chars.replace(/@CHR_/g,'')}</b></span><span><span>物：</span><b>${x.prop.replace(/@PRP_/g,'')}</b></span></div>
+ ${x.ok?'':`<div class="why"><span>「${x.rule}」${x.why}。</span><div class="fix"><span>改法：${x.fix}</span></div></div>`}
+ <div class="detail"><span>起始态：${x.start}。结束态：${x.end}。生成单元 ${(i%4)+1}，首帧参考与上一镜尾帧状态接续。${x.wasRej?'本镜为定向修订后的重写版本。':''}</span></div>
+</div>`).join('');
+return `<div class="v2"><div class="wrap">
+<div class="masthead">
+ <div class="t"><h1>青霄宗 · 分镜长卷</h1><div class="sub"><span>第一集「废柴觉醒」 · 运行 R20261207-0001 · ${state.gate==='approved'?'人工门已放行':'候君落印'}</span></div></div>
+ <div class="seal"><span>${state.gate==='approved'?'已放行':'待确认'}</span></div>
+</div>
+<div class="summary">
+ <span><span>全卷 </span><b>14</b><span> 镜</span></span>
+ <span><span>合计 </span><b>${TOTAL.toFixed(1)}</b><span> 秒</span></span>
+ <span><span>预估 </span><b>513</b><span> 积分</span></span>
+ <span><span>待修订 </span><b>${rejCount()}</b><span> 镜</span></span>
+</div>
+<div class="acts">
+ <button class="abtn ghost" onclick="event.stopPropagation();doRevise()" ${state.revised?'disabled':''}>${state.revised?'修订已成':'重写打回之镜'}</button>
+ <button class="abtn" onclick="event.stopPropagation();doApprove()" ${state.gate==='approved'?'disabled':''}>${state.gate==='approved'?'已落印放行':'落印放行 · 进入出片'}</button>
+</div>
+<div class="scroll">${cards}</div>
+<div class="tail"><span>卷 终 · 点 镜 可 展 详 情</span></div>
+</div></div>`;
+}
+
+/* ===== V3 剪辑台 ===== */
+function renderV3(){
+const s=SHOTS.find(x=>x.n===state.sel)||SHOTS[0];
+const clips=SHOTS.map(x=>`
+<div class="clip ${x.n===state.sel?'sel':''} ${x.ok?'':'rej'}" style="width:${Math.max(64,x.dur*16)}px" onclick="selShot(${x.n})">
+ <span class="cn">#${String(x.n).padStart(2,'0')} ${x.size}</span>
+ <span class="cs">${x.start}</span>
+ <span class="cd">${x.dur.toFixed(1)}s</span>
+</div>`).join('');
+return `<div class="v3">
+<header>
+ <span class="tt">青霄宗 · 废柴觉醒</span>
+ <span class="crumb"><span>分镜与资产 / 第 1 集 / ${state.gate==='approved'?'已放行':'样片门前'}</span></span>
+ <span class="sp"></span>
+ <button class="v3btn" onclick="doRevise()" ${state.revised?'disabled':''}>${state.revised?'已修订':'定向修订'}</button>
+ <button class="v3btn" onclick="toast('样片门：先出第 1 镜，预占 41 积分（mock）')">出样片 · 41 积分</button>
+ <button class="v3btn pri" onclick="doApprove()" ${state.gate==='approved'?'disabled':''}>${state.gate==='approved'?'已放行':'放行全量 · 513 积分'}</button>
+</header>
+<div class="mid">
+ <div class="stagearea">
+  <div class="preview" style="background:${shotBg(s)}">
+   ${s.ok?'':'<div class="rejf"><span>判据打回 · '+s.rule+'</span></div>'}
+   <div class="ph"><span>#${String(s.n).padStart(2,'0')} · ${s.size} · ${s.cam}</span><span>${s.scn}</span></div>
+   <div class="pc"><span>${s.start}<br>→ ${s.end}</span></div>
+   <div class="pf"><span><span>${s.mv}</span></span><span>${s.chars} · ${s.prop}</span></div>
+  </div>
+  <div class="under">
+   <button class="play" onclick="toast('mock 预览：真实链路里这里播放首帧参考图序列')" aria-label="播放"><svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1.5v9l8-4.5z"/></svg></button>
+   <span><span>${s.dur.toFixed(1)}s / 全片 ${TOTAL.toFixed(1)}s · 点击底部胶片切换镜头</span></span>
+  </div>
+ </div>
+ <div class="insp">
+  <h3><span>镜头检查器 · #${String(s.n).padStart(2,'0')}</span></h3>
+  <div class="kv">
+   <span class="k"><span>景别</span></span><span class="v"><span>${s.size}</span></span>
+   <span class="k"><span>机位</span></span><span class="v"><span>${s.cam}</span></span>
+   <span class="k"><span>运动</span></span><span class="v"><span>${s.mv}</span></span>
+   <span class="k"><span>道具</span></span><span class="v"><span>${s.prop}</span></span>
+   <span class="k"><span>角色</span></span><span class="v"><span>${s.chars}</span></span>
+  </div>
+  ${s.ok?'':`<div class="rejbox"><div class="rc"><span>${s.rule}</span></div><div class="rd"><span>${s.why}</span></div><div class="rf"><span>改法：${s.fix}</span></div></div>`}
+  <div class="gatebox"><span>预算令牌：上限 <b>600</b> · 预占 <b>41</b> · 余额 <b>87</b><br>样片满意后放行全量，超预算自动刹车。</span></div>
+ </div>
+</div>
+<div class="timeline">
+ <div class="tlhead"><span><span>时间轴 · 14  clips</span></span><div class="ruler"><span>0s</span><span>15s</span><span>30s</span><span>45s</span><span>62.5s</span></div></div>
+ <div class="strip">${clips}</div>
+ <div class="tlfoot"><span><span>合计 </span><b>${TOTAL.toFixed(1)}s</b></span><span><span>打回 </span><b>${rejCount()}</b></span><span><span>字幕按台词时间轴生成 · AIGC 标识烧录</span></span></div>
+</div>
+</div>`;
+}
+
+/* ===== Picker 接线（规范原样） ===== */
+const variants=[renderV1,renderV2,renderV3];
+const stage=document.getElementById('stage');
+const picker=document.querySelector('.proto-picker');
+const highlight=picker.querySelector('.proto-picker-highlight');
+const items=[...picker.querySelectorAll('.proto-picker-item:not(.proto-picker-replay)')];
+const replay=picker.querySelector('.proto-picker-replay');
+let current=0;
+function moveHighlight(){const el=items[current];highlight.style.width=el.offsetWidth+'px';highlight.style.transform=`translateX(${el.offsetLeft}px)`}
+function mount(i){stage.innerHTML='';requestAnimationFrame(()=>{stage.innerHTML=variants[i]()})}
+function setActive(i){if(i<0||i>=variants.length)return;current=i;items.forEach((el,j)=>{el.toggleAttribute('data-active',j===i);if(j===i)el.setAttribute('aria-current','true');else el.removeAttribute('aria-current')});moveHighlight();const url=new URL(location);url.searchParams.set('v',i+1);history.replaceState(null,'',url);mount(i)}
+items.forEach((el,i)=>el.addEventListener('click',()=>setActive(i)));
+replay?.addEventListener('click',()=>mount(current));
+window.addEventListener('resize',moveHighlight);
+document.addEventListener('keydown',e=>{if(/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.isContentEditable)return;if(e.metaKey||e.ctrlKey||e.altKey)return;const num=parseInt(e.key,10);if(num>=1&&num<=variants.length)setActive(num-1);else if(e.key==='ArrowRight')setActive((current+1)%variants.length);else if(e.key==='ArrowLeft')setActive((current-1+variants.length)%variants.length);else if(e.key==='r'||e.key==='R')mount(current)});
+const requested=parseInt(new URLSearchParams(location.search).get('v'),10);
+setActive(requested>=1&&requested<=variants.length?requested-1:0);
+requestAnimationFrame(()=>requestAnimationFrame(()=>picker.setAttribute('data-ready','')));
+</script>
+</body>
+</html>
