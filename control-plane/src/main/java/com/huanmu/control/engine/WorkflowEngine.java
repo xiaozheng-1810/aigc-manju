@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -242,6 +243,30 @@ public class WorkflowEngine {
                 jdbc.update("INSERT INTO shot_spec (storyboard_id, shot_no, shot_size, camera, movement, duration_sec, spec_json, gen_unit) VALUES (?,?,?,?,?,?,?,?)",
                     sbId, s.path("shotNo").asInt(), s.path("shotSize").asText(), s.path("camera").asText(),
                     s.path("movement").asText(), s.path("durationSec").asDouble(), s.toString(), s.path("genUnit").asInt(1));
+            }
+            // R4-2：道具三态账本逐镜落库（init=上一镜持有者 / holder / end）
+            jdbc.update("DELETE FROM prop_ledger WHERE storyboard_id=?", sbId);
+            long projectId = jdbc.queryForObject("SELECT project_id FROM wf_run WHERE id=?", Long.class, runId);
+            Map<String, Long> anchorIds = new HashMap<>();
+            for (Map<String, Object> r : jdbc.queryForList(
+                    "SELECT id, anchor_code FROM asset_anchor WHERE project_id=? AND is_deleted=0", projectId)) {
+                anchorIds.put((String) r.get("anchor_code"), ((Number) r.get("id")).longValue());
+            }
+            Map<String, String> carry = new HashMap<>();
+            for (JsonNode s : c.path("shots")) {
+                var fields = s.path("propHolder").fields();
+                while (fields.hasNext()) {
+                    var e = fields.next();
+                    String prop = e.getKey(), holder = e.getValue().asText();
+                    Long propId = anchorIds.get(prop);
+                    if (propId == null) continue;   // 未登记道具由判据打回，账本不造假行
+                    jdbc.update("INSERT INTO prop_ledger (storyboard_id, prop_anchor_id, shot_no, init_pos, holder_anchor_id, end_state) " +
+                        "VALUES (?,?,?,?,?,?) ON CONFLICT(storyboard_id, prop_anchor_id, shot_no) DO UPDATE SET " +
+                        "init_pos=excluded.init_pos, holder_anchor_id=excluded.holder_anchor_id, end_state=excluded.end_state",
+                        sbId, propId, s.path("shotNo").asInt(), carry.getOrDefault(prop, "未持有"),
+                        anchorIds.get(holder), holder);
+                    carry.put(prop, holder);
+                }
             }
         }
         JsonNode report = result.path("judgeReport");

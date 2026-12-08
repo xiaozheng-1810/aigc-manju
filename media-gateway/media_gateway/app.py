@@ -15,6 +15,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from . import vision
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 FFMPEG = os.environ.get("HUANMU_FFMPEG", r"D:\dev\software\FFmpeg\ffmpeg.exe")
 FFPROBE = os.environ.get("HUANMU_FFPROBE", r"D:\dev\software\FFmpeg\ffprobe.exe")
@@ -72,6 +74,7 @@ class ShotIn(BaseModel):
     sceneLabel: str = ""
     charsLabel: str = ""
     dialogue: dict | None = None
+    faceKey: str | None = None      # R4：首帧贴哪张锚点脸；None/unknown=无脸（无法验证分支）
 
 
 class EstimateReq(BaseModel):
@@ -137,14 +140,34 @@ def submit(req: SubmitReq):
             dt = drawtext(label, fontsize="28", x="(w-text_w)/2", y="(h-text_h)/2",
                           line_spacing="14", box="1", boxcolor="black@0.35", boxborderw="14")
             if channel == "IMAGE":
-                ffmpeg(["-f", "lavfi", "-i", src, "-vf", dt, "-frames:v", "1", base], d)
+                # 尾帧链（R4-3）：上一镜尾帧真实文件做底；首帧贴锚点脸（R4-4）
+                prev = d / f"last{s.shotNo - 1}.png"
+                face = vision.face_file(s.faceKey) if s.faceKey else None
+                if prev.exists():
+                    args = ["-i", prev.name]
+                else:
+                    args = ["-f", "lavfi", "-i", src]
+                if face and face.exists():
+                    args += ["-i", str(face)]
+                    filt = f"[0:v]{dt}[bg];[1:v]scale=240:-1[f];[bg][f]overlay=(W-w)/2:(H-h)/2[v]"
+                    args += ["-filter_complex", filt, "-map", "[v]"]
+                else:
+                    args += ["-vf", dt]
+                ffmpeg([*args, "-frames:v", "1", base], d)
             else:
                 ffmpeg(["-f", "lavfi", "-i", src, "-vf", dt,
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                         "-pix_fmt", "yuv420p", "-t", str(s.durationSec), base], d)
+                # 截尾帧供下一镜做参考（真实文件链）
+                ffmpeg(["-sseof", "-0.2", "-i", base, "-update", "1",
+                        "-frames:v", "1", f"last{s.shotNo}.png"], d)
             rec = {"shotNo": s.shotNo, "channel": channel, "submitId": f"mock-{key[:10]}",
                    "status": "SUCCEEDED", "file": base,
                    "estCredit": int(price(channel)), "actualCredit": int(price(channel))}
+            if channel == "IMAGE":
+                rec["faceKey"] = s.faceKey
+            else:
+                rec["lastFrame"] = f"last{s.shotNo}.png"
             book[key] = rec
             shot_tasks.append(rec)
         save_ledger(d, book)
@@ -190,3 +213,60 @@ def edit(req: EditReq):
     duration = float(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else t
     return {"path": str(d / "film.mp4"), "durationSec": round(duration, 2), "expectedSec": t,
             "subtitleCount": len(subs), "aigcLabel": req.aigcLabel}
+
+
+# ---------- R4：三视图登记 / 身份度量 ----------
+
+class ViewsReq(BaseModel):
+    runNo: str
+    key: str                  # 资产 slug，如 chr_shenqingwu
+    anchorCode: str           # @CHR_沈青梧
+    label: str = ""
+
+
+class IdentityReq(BaseModel):
+    runNo: str
+    shotNo: int
+    anchors: list[str]
+    refs: dict[str, str] = {}   # anchorCode → 参考正脸绝对路径（登记过的 FRONT 视图优先）
+
+
+@app.post("/media/views")
+def views(req: ViewsReq):
+    d = run_dir(req.runNo) / "views"
+    d.mkdir(parents=True, exist_ok=True)
+    face = vision.face_file(req.anchorCode)
+    out = []
+    for view in ("FRONT", "SIDE", "BACK"):
+        name = f"{req.key}-{view}.png"
+        tf = f"{req.key}-{view}.txt"
+        (d / tf).write_text(f"{req.label or req.anchorCode}\n{view}", encoding="utf-8")
+        dt = drawtext(tf, fontsize="26", x="(w-text_w)/2", y="h-th-24",
+                      box="1", boxcolor="black@0.35", boxborderw="10")
+        src = f"gradients=s={W}x{H}:c0=0x16213e:c1=0x1a3a5c:n=2:d=1:r={FPS}"
+        if view == "FRONT" and face and face.exists():
+            ffmpeg(["-f", "lavfi", "-i", src, "-i", str(face),
+                    "-filter_complex", f"[0:v]{dt}[bg];[1:v]scale=240:-1[f];[bg][f]overlay=(W-w)/2:(H-h)/2[v]",
+                    "-map", "[v]", "-frames:v", "1", name], d)
+        else:
+            ffmpeg(["-f", "lavfi", "-i", src, "-vf", dt, "-frames:v", "1", name], d)
+        out.append({"view": view, "ref": f"views/{name}"})
+    return {"views": out, "dir": str(run_dir(req.runNo))}
+
+
+@app.post("/media/identity")
+def identity(req: IdentityReq):
+    d = run_dir(req.runNo)
+    frame = d / f"shot{req.shotNo}.png"
+    refs = {}
+    for a in req.anchors:
+        if a in req.refs:
+            refs[a] = Path(req.refs[a])
+        else:
+            f = vision.face_file(a)
+            if f is None:
+                raise HTTPException(400, f"锚点无参考脸: {a}")
+            refs[a] = f
+    results = vision.check_identity(frame, refs)
+    return {"shotNo": req.shotNo, "results": results,
+            "threshold": vision.COS_THRESHOLD}

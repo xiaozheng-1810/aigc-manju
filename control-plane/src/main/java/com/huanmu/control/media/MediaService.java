@@ -45,7 +45,7 @@ public class MediaService {
                 case "media.estimate" -> estimate(runNo, runId, taskId);
                 case "media.sample" -> submit(runNo, runId, taskId, true);
                 case "media.full" -> submit(runNo, runId, taskId, false);
-                case "media.identity" -> identityPlaceholder(runNo, taskId);
+                case "media.identity" -> identity(runNo, runId, taskId);
                 case "media.edit" -> edit(runNo, runId, taskId);
                 case "media.reconcile" -> reconcile(runNo, runId, taskId);
                 case "media.final" -> ok(taskId);
@@ -126,6 +126,7 @@ public class MediaService {
             o.put("durationSec", s.path("durationSec").asDouble());
             o.put("sceneLabel", s.path("sceneAnchor").asText().replace("@SCN_", ""));
             o.put("charsLabel", String.join(" / ", charsOf(s)));
+            if (s.path("chars").size() > 0) o.put("faceKey", s.path("chars").get(0).asText());
             if (s.has("dialogue")) o.set("dialogue", s.get("dialogue"));
         }
         req.set("keys", keys);
@@ -161,11 +162,93 @@ public class MediaService {
         return okWith(taskId, "media_" + (sample ? "sample" : "full"), runNo, sample ? "media.sample" : "media.full", content);
     }
 
-    private JsonNode identityPlaceholder(String runNo, String taskId) {
+    private JsonNode identity(String runNo, long runId, String taskId) {
+        Map<String, Object> sb = latestStoryboard(runId);
+        long sbId = ((Number) sb.get("id")).longValue();
+        long projectId = jdbc.queryForObject("SELECT project_id FROM wf_run WHERE id=?", Long.class, runId);
+        ArrayNode checks = NF.arrayNode();
+        List<Integer> red = new ArrayList<>();
+        for (JsonNode s : shotsOf(sb)) {
+            int no = s.path("shotNo").asInt();
+            // 一期只度量主体（chars[0]，与 SHOT-SINGLE-SUBJECT 同口径）；多人帧逐脸关联留二期 VLM
+            if (s.path("chars").size() == 0) continue;
+            List<String> anchors = List.of(s.path("chars").get(0).asText());
+            JsonNode resp = measureShot(runNo, no, anchors, projectId, sbId);
+            checks.add(resp);
+            for (JsonNode r : resp.path("results")) {
+                if (!r.path("passed").asBoolean() && !red.contains(no)) red.add(no);
+            }
+        }
         ObjectNode content = NF.objectNode();
-        content.put("skipped", true);
-        content.put("reason", "R2 编排占位：视觉度量（YuNet/SFace/尾帧链）R4 落地；本步骤不做身份判定，不构成假通过");
-        return okWith(taskId, "identity_placeholder", runNo, "media.identity", content);
+        content.set("checks", checks);
+        ArrayNode redArr = content.putArray("redShots");
+        red.forEach(redArr::add);
+        if (!red.isEmpty()) {
+            return failed(taskId, "IDENTITY_RED", "身份度量标红镜号: " + red + "（余弦/复核见 identity_check；无脸=无法验证，不假通过）");
+        }
+        return okWith(taskId, "identity_check", runNo, "media.identity", content);
+    }
+
+    /** 单镜身份度量（POST /api/shots/{shotId}/identity-check 与 DAG identity 步骤共用）。 */
+    public JsonNode checkShot(long shotId) {
+        Map<String, Object> shot = jdbc.queryForMap("SELECT * FROM shot_spec WHERE id=?", shotId);
+        long sbId = ((Number) shot.get("storyboard_id")).longValue();
+        int no = ((Number) shot.get("shot_no")).intValue();
+        Map<String, Object> sb = jdbc.queryForMap("SELECT * FROM storyboard WHERE id=?", sbId);
+        long runId = ((Number) sb.get("run_id")).longValue();
+        long projectId = jdbc.queryForObject("SELECT project_id FROM wf_run WHERE id=?", Long.class, runId);
+        // 首帧文件在 MEDIA run 目录（分镜稿挂在 BOARD run 下，不能拿它的 runNo 找媒体）
+        List<String> mediaRuns = jdbc.queryForList(
+            "SELECT run_no FROM wf_run WHERE project_id=? AND stage='MEDIA' ORDER BY id DESC LIMIT 1", String.class, projectId);
+        if (mediaRuns.isEmpty()) throw new IllegalStateException("项目尚无 MEDIA 运行，先提交出片再做身份度量");
+        String runNo = mediaRuns.get(0);
+        List<String> anchors = new ArrayList<>();
+        try {
+            JsonNode chars = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree((String) shot.get("spec_json")).path("chars");
+            if (chars.size() > 0) anchors.add(chars.get(0).asText());   // 主体口径，同 DAG identity
+        } catch (Exception e) {
+            throw new IllegalStateException("镜头规格解析失败", e);
+        }
+        if (anchors.isEmpty()) throw new IllegalStateException("镜头无角色锚点，无法做身份度量");
+        JsonNode resp = measureShot(runNo, no, anchors, projectId, sbId);
+        boolean red = false;
+        for (JsonNode r : resp.path("results")) red |= !r.path("passed").asBoolean();
+        ObjectNode out = NF.objectNode();
+        out.put("shotId", shotId);
+        out.set("measure", resp);
+        out.put("red", red);
+        return out;
+    }
+
+    private JsonNode measureShot(String runNo, int shotNo, List<String> anchors, long projectId, long sbId) {
+        ObjectNode req = NF.objectNode();
+        req.put("runNo", runNo);
+        req.put("shotNo", shotNo);
+        ArrayNode arr = req.putArray("anchors");
+        anchors.forEach(arr::add);
+        ObjectNode refs = req.putObject("refs");
+        for (String a : anchors) {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT ri.image_ref FROM asset_anchor a JOIN asset_ref_image ri ON ri.anchor_id=a.id " +
+                "WHERE a.project_id=? AND a.anchor_code=? AND ri.view='FRONT' AND ri.is_deleted=0 AND a.is_deleted=0", projectId, a);
+            if (!rows.isEmpty()) refs.put(a, (String) rows.get(0).get("image_ref"));
+        }
+        JsonNode resp = gateway.post("/media/identity", req);
+        List<Long> shotIds = jdbc.queryForList("SELECT id FROM shot_spec WHERE storyboard_id=? AND shot_no=?", Long.class, sbId, shotNo);
+        Long shotId = shotIds.isEmpty() ? null : shotIds.get(0);
+        for (JsonNode r : resp.path("results")) {
+            List<Long> aids = jdbc.queryForList("SELECT id FROM asset_anchor WHERE project_id=? AND anchor_code=?",
+                Long.class, projectId, r.path("anchor").asText());
+            if (shotId == null || aids.isEmpty()) continue;
+            jdbc.update("DELETE FROM identity_check WHERE shot_id=? AND anchor_id=?", shotId, aids.get(0));
+            jdbc.update("INSERT INTO identity_check (shot_id, anchor_id, face_found, cos_sim, vlm_verdict, passed) VALUES (?,?,?,?,?,?)",
+                shotId, aids.get(0), r.path("faceFound").asBoolean() ? 1 : 0,
+                r.hasNonNull("cosSim") ? r.path("cosSim").asDouble() : null,
+                r.hasNonNull("vlmVerdict") ? r.path("vlmVerdict").asText() : null,
+                r.path("passed").asBoolean() ? 1 : 0);
+        }
+        return resp;
     }
 
     private JsonNode edit(String runNo, long runId, String taskId) {

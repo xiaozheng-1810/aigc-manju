@@ -116,6 +116,10 @@
 
 **验收**：`identity_check` 表里有真实余弦分；换脸 fixture 被标红；无脸素材走「无法验证」。
 
+> ✅ R4 完成（2026-12-08，tag r4）：e2e-r4 16 断言全绿；视觉测试 7 条；回归 R1/R2/R3/前端实连全绿。
+> 口径注记：一期度量主体 chars[0]（同 SINGLE-SUBJECT），多人帧逐脸关联留二期；mock VLM 复核为余弦确定性函数。
+> 踩坑见 development.md §3.8（贴脸裁半/视图双拼路径/BOARD vs MEDIA runNo）。
+
 ---
 
 ## R5 媒体与成本治理

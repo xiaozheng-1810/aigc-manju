@@ -62,6 +62,8 @@ node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线�
 pwsh -File scripts/e2e-r1-smoke.ps1       # R1 API 冒烟（15 断言，需控制面 :8080）
 pwsh -File scripts/e2e-r2-smoke.ps1       # R2 全链路（16 断言，需 :8080 + :8001）：四阶段 → 真实成片 → 账本 93/93/0
 pwsh -File scripts/e2e-r3-smoke.ps1       # R3（13 断言）：FULL 12~20 镜编译 → violations → 定向修订 → 上限转人工
+pwsh -File scripts/e2e-r4-smoke.ps1       # R4（16 断言）：三视图登记 → 道具账本 → 真实余弦 → 换脸标红 → 无脸无法验证 → DAG 拦截
+cd media-gateway; uv run pytest -q       # 视觉 7 条：128 维余弦/换脸 MISMATCH/无脸 UNVERIFIED（需 data/models，见 scripts/fetch-models.ps1）
 node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后端（REVISE + 两门放行 → DONE）
 ```
 
@@ -73,7 +75,7 @@ node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后�
 | R1 | Java 控制面（状态机/事件/幂等/子进程信封/5 端点）+ echo 子图 + 需求/开发文档 | ✅ tag `r1` |
 | R2 | 垂直切片：mock LLM → 分镜 → media-gateway → FFmpeg 真实成片 + 预算最小版 | ✅ tag `r2` |
 | R3 | 时长求解器 + 判据引擎 + 定向修订 + violations | ✅ tag `r3` |
-| R4 | 一致性三层：锚点/道具账本/尾帧链 + YuNet/SFace | ⏳ |
+| R4 | 一致性三层：锚点三视图/道具账本/尾帧链 + YuNet/SFace 真实余弦 + 换脸标红 | ✅ tag `r4` |
 | R5 | Provider 四通道 + 样片门 + best-of-2 + 对账 + 并发不超扣 | ⏳ |
 | R6 | EvalOps + 规则装配器 + 四个王牌用例 + 全量回归 | ⏳ |
 | R7（可选） | 前端工程化（React 19 + Vite），17 页全量接真实 API | ⏳ |

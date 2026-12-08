@@ -1,0 +1,25 @@
+package com.huanmu.control.api;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.huanmu.control.media.MediaService;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+/** R4-6：POST /api/shots/{shotId}/identity-check（规格 #11）。 */
+@RestController
+@RequestMapping("/api/shots")
+public class ShotController {
+
+    private final MediaService media;
+    private final ObjectMapper om = new ObjectMapper();
+
+    public ShotController(MediaService media) {
+        this.media = media;
+    }
+
+    @PostMapping("/{shotId}/identity-check")
+    public Map<String, Object> identityCheck(@PathVariable long shotId) {
+        return ApiResponse.ok(om.convertValue(media.checkShot(shotId), Map.class));
+    }
+}

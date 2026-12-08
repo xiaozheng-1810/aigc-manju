@@ -110,6 +110,16 @@ aigc-manju/
 - **定向修订走事件重开**：状态机新增 SUCCEEDED/ESCALATED + RETRY → READY；revise 给 compile 与 judge 各发 RETRY 再 DISPATCH，不直接 UPDATE 状态。上限 `MAX_REVISION=2`（初审+2 轮）。
 - **shot_spec 表 CHECK**（camera 枚举/时长 4~15）只存合法产物；坏 fixture 在 Python 判据层拦截，不会落 shot_spec。
 
+### 3.8 R4 落地要点（一致性三层防线）
+
+- **三层防线**：① 锚点登记（`asset_anchor` + `asset_ref_image` 三视图 + `lock_enabled` 身份锁）；② 结构校验（判据锚点存在性/场景一致/道具账本 + `prop_ledger` 逐镜三态落库）；③ 视觉度量（YuNet 检脸 + SFace 128 维余弦，阈值 0.363）。
+- **模型与样本**：ONNX 在 `data/models/`（gitignore），`scripts/fetch-models.ps1` 挂代理可复现下载；人脸样本在 `media-gateway/assets/faces/`（已入库，来源见脚本注释：opencv lena + face_recognition 示例图，均为公开 CV 测试图）。
+- **mock 贴脸**：网关 submit IMAGE 按 `faceKey`（=主体锚点）把样本脸 scale=240 居中叠到底图；**360px 贴脸会被 360p 画幅裁半导致检不出脸**（踩坑）。底图优先用上一镜尾帧 `last{N-1}.png`（R4-3 尾帧链，VIDEO 生成后 `-sseof -0.2` 截真实尾帧）。
+- **度量口径**：一期只度量**主体 chars[0]**（与 SHOT-SINGLE-SUBJECT 同口径）；多人帧逐脸关联留二期 VLM。低分（<0.363）走 mock VLM 确定性复核（余弦 ≥0.25 判 SAME_LOW_CONF，否则 MISMATCH）；**检不出脸/参考图无脸/文件缺失 → UNVERIFIED，passed=false，绝不假通过**。
+- **runNo 陷阱**：分镜稿挂在 **BOARD run** 下，媒体文件在 **MEDIA run** 目录；identity-check 端点必须取项目最新 MEDIA run 的 runNo，拿 storyboard.run_id 会找错目录（踩坑）。
+- **DAG 拦截**：`media.identity` 步骤逐镜度量落 `identity_check`；任一镜 red → 步骤 FAILED（IDENTITY_RED，消息带镜号），run 停 FAILED；换脸 fixture 在样片门期间经网关错贴他人脸注入。
+- **视图路径陷阱**：网关 `/media/views` 返回 `dir`=media 目录、`ref`="views/xx.png"；Java 拼 `dir+"/"+ref`，若 dir 误返 views 子目录会双拼路径致 imread 失败全 UNVERIFIED（踩坑）。
+
 ## 4. 接口文档
 
 统一响应 `{code:0, msg:"ok", data:{...}}`；错误 code=400（参数）/409（状态冲突）。Base `http://localhost:8080`。CORS 开发期全放开。
@@ -128,6 +138,11 @@ aigc-manju/
 | 7 | POST `/api/storyboards/compile` | `{runNo(上游运行), episodeNo?, targetSec?, shotRange?}` | `{storyboardId, runNo, status, revisionNo, totalSec, mode, shots[], judge{total,failed,failedShots}}`（R3：创建 BOARD run 同步驱动） |
 | 8 | POST `/api/storyboards/{id}/revise` | `{shotNos?[], humanComment?}`（不传取最近 BLOCK 失败镜） | `{revisionNo, rewritten[], judge{failed,failedShots}, status}`（上限 2 轮转 ESCALATED） |
 | 9 | GET `/api/storyboards/{id}/violations?scope=` | scope 可选 SHOT/ASSET/SCRIPT/EPISODE | `{items:[{shotNo, rule, scope, severity, detail(含改法)}]}` |
+| 10 | POST `/api/assets/characters` | `{projectId, name, anchorCode?, specText?, lockEnabled?}` | `{anchorId, anchorCode, lockEnabled, views:[{view, imageRef}]}`（R4：三视图真实文件，FRONT 贴锚点脸） |
+| 10b | POST `/api/assets/anchors` | `{projectId, anchorCode, anchorType?: SCN\|PRP, specText?}` | `{anchorId, anchorCode, anchorType}` |
+| 10c | GET `/api/assets?projectId=` | — | `{items:[{id, anchorCode, anchorType, lockEnabled, specText, views[]}]}` |
+| 11 | POST `/api/shots/{shotId}/identity-check` | `{}` | `{shotId, red, measure:{shotNo, results:[{anchor, faceFound, cosSim, vlmVerdict, passed, status: PASS\|FAIL\|UNVERIFIED, reason}], threshold}}`（R4：主体口径，落 identity_check） |
+| 12 | GET `/api/storyboards/{id}/props` | — | `{ledger:[{shotNo, prop, initPos, holder, endState}], breaks:[{shotNo, prop, from?, to?, reason}]}`（R4：读 prop_ledger + 断点定位） |
 
 runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。MEDIA 阶段含 FFmpeg 渲染，createRun/放行可能耗时 10–30s。
 
@@ -137,8 +152,10 @@ runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。ME
 |---|---|---|
 | GET `/health` | — | `{ok, service, mode:"mock"}` |
 | POST `/media/estimate` | `{shotCount, bestOf2Shots?}` | `{estCredit, breakdown:{image,video}}`（读价表） |
-| POST `/media/submit` | `{runNo, mode: SAMPLE\|FULL, shots:[{shotNo,durationSec,sceneLabel,charsLabel,dialogue?}], keys:{"镜号:通道":幂等键}}` | `{tasks:[{shotNo,channel,submitId,status,file,estCredit,actualCredit}], dir}`（tasks.json 按幂等键去重） |
+| POST `/media/submit` | `{runNo, mode: SAMPLE\|FULL, shots:[{shotNo,durationSec,sceneLabel,charsLabel,dialogue?,faceKey?}], keys:{"镜号:通道":幂等键}}` | `{tasks:[{shotNo,channel,submitId,status,file,estCredit,actualCredit,faceKey?\|lastFrame?}], dir}`（tasks.json 按幂等键去重；R4：IMAGE 贴脸+尾帧链底图，VIDEO 截 last{N}.png） |
 | POST `/media/edit` | `{runNo, shots, aigcLabel?}` | `{path, durationSec, expectedSec, subtitleCount, aigcLabel}`（concat→字幕+AIGC 角标→film.mp4→ffprobe 验时长） |
+| POST `/media/views` | `{runNo, key, anchorCode, label?}` | `{views:[{view, ref}], dir}`（R4：三视图占位渲染，FRONT 贴脸） |
+| POST `/media/identity` | `{runNo, shotNo, anchors[], refs?:{anchor:绝对路径}}` | `{shotNo, results:[{anchor,faceFound,cosSim,vlmVerdict,passed,status,reason}], threshold}`（R4：YuNet+SFace 真实度量） |
 
 ### 4.2 规格已定义、R2–R6 落地（请求/响应形状按规格文档）
 
@@ -147,9 +164,9 @@ runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。ME
 | 7 | POST `/api/storyboards/compile` | R2 | 已落地见 4.1（R3）；shotRange 完整求解器口径一致 | — |
 | 8 | POST `/api/storyboards/{id}/revise` | R3 | 已落地见 4.1 | — |
 | 9 | GET `/api/storyboards/{id}/violations?scope=SHOT` | R3 | 已落地见 4.1 | — |
-| 10 | POST `/api/assets/characters` | R4 | `{projectId, anchorCode:"@CHR_xx", spec:{age,outfit,marks[],hair}, identityLock?}` | `{anchorId, views:[{view:FRONT\|SIDE\|BACK, taskId, status}]}` |
-| 11 | POST `/api/shots/{shotId}/identity-check` | R4 | `{anchors:["@CHR_xx"], sampleFps?:2}` | `{passed, results:[{anchor,faceFound,cosSim,vlm:{hairMatch,outfitMatch},passed}]}` |
-| 12 | GET `/api/storyboards/{id}/props?propAnchor=` | R4 | — | `{ledger:[{shotNo,prop,init,holder,end}], breaks:[{betweenShots:[3,4],reason}]}` |
+| 10 | POST `/api/assets/characters` | R4 | 已落地见 4.1（specText 文本规格；结构化 spec 字段二期） | — |
+| 11 | POST `/api/shots/{shotId}/identity-check` | R4 | 已落地见 4.1（主体口径；sampleFps 抽帧二期） | — |
+| 12 | GET `/api/storyboards/{id}/props` | R4 | 已落地见 4.1（propAnchor 过滤二期） | — |
 | 13 | POST `/api/runs/{runNo}/media/estimate` | R5 | `{storyboardId, bestOf2Shots?:[1,8]}` | `{estCredit, budgetLeft, breakdown:{image:{count,provider},video:{count,provider}}}` |
 | 14 | POST `/api/runs/{runNo}/media/submit` | R5 | `{mode: SAMPLE\|FULL, shotNos?}` | `{reserved, tasks:[{shotNo,channel,submitId,status}]}` |
 | 15 | GET `/api/runs/{runNo}/reconcile` | R5 | — | `{estTotal, actualTotal, diffDetail}`（R2 最小版已落地，见 4.1 #6b；R5 补 best-of-2 差额明细） |

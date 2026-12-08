@@ -65,6 +65,58 @@ public class StoryboardController {
         return ApiResponse.ok(Map.of("items", rows));
     }
 
+    /** R4-6：道具三态账本 + 断点定位（持有者变化未声明转移 / 出账未声明）。 */
+    @GetMapping("/{storyboardId}/props")
+    public Map<String, Object> props(@PathVariable long storyboardId) {
+        List<Map<String, Object>> ledger = jdbc.queryForList(
+            "SELECT pl.shot_no AS shotNo, pa.anchor_code AS prop, pl.init_pos AS initPos, " +
+            "ha.anchor_code AS holder, pl.end_state AS endState " +
+            "FROM prop_ledger pl JOIN asset_anchor pa ON pa.id=pl.prop_anchor_id " +
+            "LEFT JOIN asset_anchor ha ON ha.id=pl.holder_anchor_id " +
+            "WHERE pl.storyboard_id=? AND pl.is_deleted=0 ORDER BY pa.anchor_code, pl.shot_no", storyboardId);
+        String content = jdbc.queryForObject(
+            "SELECT av.content_json FROM artifact_version av JOIN storyboard sb ON sb.run_id=av.run_id " +
+            "WHERE sb.id=? AND av.artifact_type='storyboard' ORDER BY av.id DESC LIMIT 1", String.class, storyboardId);
+        List<Map<String, Object>> breaks = new ArrayList<>();
+        try {
+            JsonNode shots = om.readTree(content).path("shots");
+            Map<String, String> carry = new LinkedHashMap<>();
+            for (JsonNode s : shots) {
+                int no = s.path("shotNo").asInt();
+                String action = s.path("action").asText();
+                JsonNode holders = s.path("propHolder");
+                var fields = holders.fields();
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                while (fields.hasNext()) {
+                    var e = fields.next();
+                    String prop = e.getKey(), holder = e.getValue().asText();
+                    seen.add(prop);
+                    String old = carry.get(prop);
+                    if (old != null && !old.equals(holder)) {
+                        String name = prop.replace("@PRP_", "");
+                        boolean declared = action.contains(name) && java.util.stream.Stream.of("夺", "交", "归", "落", "接", "握", "还")
+                            .anyMatch(action::contains);
+                        boolean targetOk = !holder.startsWith("@") || action.contains(holder.replace("@CHR_", ""));
+                        if (!declared || !targetOk) {
+                            breaks.add(Map.of("shotNo", no, "prop", prop, "from", old, "to", holder,
+                                "reason", "持有者变化未在本镜动作声明转移"));
+                        }
+                    }
+                    carry.put(prop, holder);
+                }
+                for (String prop : new ArrayList<>(carry.keySet())) {
+                    if (!seen.contains(prop)) {
+                        breaks.add(Map.of("shotNo", no, "prop", prop, "reason", "出账未声明"));
+                        carry.remove(prop);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("分镜产物解析失败", e);
+        }
+        return ApiResponse.ok(Map.of("ledger", ledger, "breaks", breaks));
+    }
+
     private Map<String, Object> view(long sbId) {
         Map<String, Object> sb = jdbc.queryForMap("SELECT * FROM storyboard WHERE id=?", sbId);
         String content = jdbc.queryForObject(
@@ -79,7 +131,13 @@ public class StoryboardController {
             JsonNode c = om.readTree(content);
             out.put("totalSec", c.path("totalSec").asDouble());
             out.put("mode", c.path("mode").asText());
-            out.put("shots", om.convertValue(c.path("shots"), List.class));
+            List<Map<String, Object>> shots = om.convertValue(c.path("shots"), List.class);
+            Map<Integer, Long> shotIds = new LinkedHashMap<>();
+            for (Map<String, Object> r : jdbc.queryForList("SELECT id, shot_no FROM shot_spec WHERE storyboard_id=?", sbId)) {
+                shotIds.put(((Number) r.get("shot_no")).intValue(), ((Number) r.get("id")).longValue());
+            }
+            for (Map<String, Object> s : shots) s.put("shotId", shotIds.get(((Number) s.get("shotNo")).intValue()));
+            out.put("shots", shots);
         } catch (Exception e) {
             throw new IllegalStateException("分镜产物解析失败", e);
         }
