@@ -1,0 +1,60 @@
+# 幻暮任务清单（一期欠账 / 二期工程）
+
+基线：main=`6f1b596`，tags r0–r6；一期验收矩阵全绿（Java 17 / Python 233 / 网关 18 / e2e r1–r6 103 断言 / 前端实连 5 / 原型 16 页 / 环境自检 8 项）。
+口径：一期欠账 = 一期承诺内或可选加分但尚未收口；二期 = `requirements.md` §6 明确一期不做。
+每项含：改动点 / 验收 / 依赖。优先级 P0 > P1 > P2。
+
+## 一、一期欠账
+
+### T1 R8 媒体三通道适配器（即梦 CLI → media-gateway provider）【P0】
+- 改动：`providers.py` RealProviderStub → JimengCliProvider；IMAGE=Seedream（会员 5.5/非会员按准入）、VIDEO=Seedance 兜底链、AUDIO=TTS（voice ls 选音色）；submit→submitId 落账本、operation wait→query、resource download→本地产物；信封/账本/幂等/预占零改动
+- 内置实测规则：① 时长向上取整 ≥4 整数秒（求解器 0.5 步进转换层）② 20115 版权校验失败→泛化提示词重试一次 ③ 报价 5006 VIP 门→非会员换档 seedance_pro_fast 720p ④ 计价 20 积分/10s 按时长口径 ⑤ 即梦水印右下，一致性抽帧避开该区域
+- 验收：e2e-real-smoke 1 镜绿（真图过 YuNet/SFace）；mock 全矩阵不变
+- 依赖：即梦授权 ✅、实测规则 ✅、剩余免费出图 2 次 / 积分 20（当晚过期需充值或等免费额度）
+
+### T2 价表与求解器校准回写【P0，与 T1 并行】
+- 改动：`data/seed.sql` 价表 seedance 19/镜→20/10s 按时长；gpt-image 12/图行→seedream 实测价；estimate/reconcile/e2e-r2/r5/r6 断言口径同步
+- 验收：校准后全矩阵绿；账本实扣与即梦积分账本可对账
+- 依赖：T1 实测单价
+
+### T3 真实文本全链路跑通【P1】
+- 改动：`HUANMU_LLM=real` 跑 BOARD 全流程一次（真生成过 36 判据 fail-closed、修订环实测）；`HUANMU_EVAL_JUDGE=deepseek` 跑 manju-core 与 mock 基线 diff
+- 验收：real run SUCCEEDED；eval report 无 BLOCK 或退步清单逐条解释
+- 依赖：DEEPSEEK_API_KEY ✅（已冒烟）
+
+### T4 DESIGN.md 沉淀 + 交付自查（tracker #4）【P1】
+- 改动：设计规则带用户原话与日期沉淀 DESIGN.md；`docs/self-check-2026-12-08.md` §4 十条偏差假设逐条对准
+- 验收：DESIGN.md 入库；自查报告闭环注记
+- 依赖：无
+
+### T5 在线原型同步发布【P2】
+- 改动：在线版现为 R3 桥版快照；按 html skill vm 发布流程重发，与本地逐字一致
+- 验收：在线 16 页冒烟绿
+- 依赖：本地原型稳定
+
+### T6 R7 前端工程化（可选加分）【P2】
+- 改动：React 19 + Vite + Tailwind 4 + React Query，17 路由全接真实 API
+- 验收：build 过 + live 冒烟绿 + 原型交互不回退
+- 依赖：T1（媒体真链路可供前端展示）
+
+## 二、二期工程（requirements.md §6 口径）
+
+| # | 任务 | 改动点 | 验收 |
+|---|---|---|---|
+| P1 | Docker Compose 单机部署 | nginx 静态+反代、control-plane/media-gateway/studio-web 三容器、agent 子进程池、持久卷（SQLite WAL/产物/skills） | compose up 后全矩阵绿 |
+| P2 | 公网部署 + 多用户权限 | 认证/项目隔离/行级权限 | 多用户并发运行账本不串 |
+| P3 | MCP server 实装 | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 |
+| P4 | 判据 36→138 | SHOT/ASSET/SCRIPT/EPISODE 四族补全 | 每条带事故来源+改法，参数化测试绿 |
+| P5 | 规则块 8→28 + 绑定扩 | skills/L1 新块 front-matter 齐全 | 装配器预算/置首尾断言扩族绿 |
+| P6 | 评测 1 套→20 套 + HOLDOUT 门 | DEV/HOLDOUT _split 治理、judge 生产校准 | 回归门 BLOCK 演练绿 |
+| P7 | API 19→124 | 按 development.md 接口表补全 | 契约双向校验绿 |
+| P8 | faster-whisper 语音校对 | AUDIO 质量门（台词/音频对齐） | 校对报告入判据 |
+| P9 | RapidOCR 画面文字检查 | 字幕/角标/水印 OCR 门 | 入判据 |
+| P10 | VLM 多人帧逐脸关联 | DeepSeek-V4.1-Flash 图像理解替 mock VLM 复核 | 多人帧一致性断言绿 |
+| P11 | 资产结构化 spec / propAnchor 过滤 / sampleFps 抽帧 | 接口表 10–12 行二期注记落地 | 对应端点契约测试绿 |
+| P12 | 真实计费生产化 | 即梦 VIP 或官方 API key；积分账本↔平台账本自动对账 | real run reconcile diff=0 |
+| P13 | 手机 APP | 长期占位，明确不做 | — |
+
+## 三、建议顺序
+
+T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查收口）→ T5 → T6 可选 → 二期按 P1/P3/P4/P6 优先（部署与治理先行，规模量后置）。
