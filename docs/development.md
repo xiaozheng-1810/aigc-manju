@@ -132,6 +132,16 @@ aigc-manju/
 - **对账明细**：`diff_detail` 库存 JSON 字符串，`GET /reconcile` 端点解析成数组返回（含 EDIT 价 0 行）；直接返字符串前端/冒烟 Where-Object 取不到 channel（踩坑）。
 - **主 schema 与迁移双写**：`wf_run.input_json` 既加进 `data/schema.sqlite.sql`（Java 集成测试直接读主 schema 建临时库），也保留 `init-db.py` PRAGMA 幂等迁移（旧库升级）；只写迁移不写主 schema 会炸集成测试（踩坑）。
 
+### 3.10 R6 落地要点（EvalOps + 知识注入 + 王牌）
+
+- **评测单写者**：Python `evalops.run_case` 只算不写；Java `EvalService` 派发 `eval.case` 信封 → 机判 PASS/FAIL/NA → NA 再派 `eval.judge`（mock 确定性打分，`HUANMU_EVAL_JUDGE=deepseek` 预留未接即抛）→ `eval_result.raw_output` 留档原始回答 → 与基线逐条 diff，任一回退即 `verdict=BLOCK`。
+- **用例种子独立守卫**：`seed-eval.sql`（1 套 14 条 POS8/NEG6、DEV10/HOLDOUT4）由 init-db 按 `eval_suite` 空判单独执行——旧库已有 judge_rule 会跳过 seed.sql，评测种子不能搭车（踩坑）。
+- **装配器**：`skills.py` Pydantic `SkillMeta` 校验 front-matter（来源/许可/适用边界/失效条件）；绑定必带/候选按优先级升序，预算裁剪先候选后必带、**置首块永不裁**；首块全文置首 + 其自检问句复置尾；指纹=装配后 system 全文 canonical sha256。md 每次现读 → 改一个 md 下次任务即生效；DB 登记指纹滞后由 blocks 端点 `stale` 标记。
+- **assembly_log**：内容子图回执经 `_with_assembly` 包装附 `assemblyManifest`（契约本就预留该字段），Java ingest 落 `assembly_log`；**取指纹比对要按 task_type 族过滤**（最新行可能是 asset/script 族，踩坑）。
+- **崩溃三点位**：`crashPoint`（run input_json，测试专用）在 before_submit / after_submit / before_ingest 触发 `halt(93)`；**flag 文件一次性闩**防 resume 二次 halt（踩坑：无闩则续跑请求再死）。续跑 `POST /api/runs/{runNo}/resume`：RUNNING 步经 RETRY 事件回 READY 再 drive。
+- **预占幂等重构**：submit 先释放本步悬挂预占（gen_task 非 SUCCEEDED 的 est 合计）再按未完成槽全额预占 → 崩溃续跑不二次预占/不泄漏；settle 只 settle 一次实扣。
+- **求解器性质测试**：200 确定性种子断言合计/边界/0.5 步进/镜数口径/可复现；不可行目标（<20 / >97 / 非 0.5）必抛。
+
 ## 4. 接口文档
 
 统一响应 `{code:0, msg:"ok", data:{...}}`；错误 code=400（参数）/409（状态冲突）。Base `http://localhost:8080`。CORS 开发期全放开。
@@ -157,6 +167,11 @@ aigc-manju/
 | 12 | GET `/api/storyboards/{id}/props` | — | `{ledger:[{shotNo, prop, initPos, holder, endState}], breaks:[{shotNo, prop, from?, to?, reason}]}`（R4：读 prop_ledger + 断点定位） |
 | 13 | POST `/api/runs/{runNo}/media/estimate` | `{}` | `{estCredit, breakdown, balance:{limit,reserved,actual,available,affordable}}`（R5：价表+余额校验，limit 为项目切额后钱包） |
 | 14 | POST `/api/runs/{runNo}/media/submit` | `{mode: SAMPLE\|FULL}` | `{tasks, reserved, actual, mode, bestOf2Shots}`（R5：槽位级查账不二次扣费；重复提交零新增） |
+| 15 | POST `/api/runs/{runNo}/resume` | `{}` | runView（R6-8①：RUNNING 步 RETRY 回 READY 续跑，幂等键不变不二次扣费） |
+| 16 | POST `/api/evals/runs` | `{suiteCode?, split?: ALL\|DEV\|HOLDOUT, baselineRunId?}` | report（R6：机判+NA mock judge+基线回归门 PASS/BLOCK） |
+| 17 | GET `/api/evals/runs/{evalRunId}/report` | — | `{evalRunId, suiteCode, split, model, promptFp, passRate, verdict, baselineRunId, cases:[{case_code,polarity,split,mech_verdict,judge_score,passed,diff}], regressions[]}` |
+| 18 | POST `/api/skills/assemble/preview` | `{taskType, budgetChars?}` | `{system, included, trimmed, totalChars, promptFp, head, budgetChars}`（R6：md 现读热生效） |
+| 19 | GET `/api/skills/blocks/{blockCode}` | — | `{block_code, level, domain, priority, file_path, content_fp, source, license, applies_to, invalid_when, content, liveFp, stale}` |
 
 runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。MEDIA 阶段含 FFmpeg 渲染，createRun/放行可能耗时 10–30s。
 

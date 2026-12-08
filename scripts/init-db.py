@@ -73,6 +73,12 @@ def main() -> int:
         conn.execute("ALTER TABLE wf_run ADD COLUMN input_json TEXT")
         print("OK  迁移 wf_run：增加 input_json")
 
+    # 迁移：R6 eval_run 增加 verdict（回归门 PASS/BLOCK）
+    ecols = [r[1] for r in conn.execute("PRAGMA table_info(eval_run)")]
+    if "verdict" not in ecols:
+        conn.execute("ALTER TABLE eval_run ADD COLUMN verdict TEXT NOT NULL DEFAULT 'PASS'")
+        print("OK  迁移 eval_run：增加 verdict")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:
@@ -110,6 +116,14 @@ def main() -> int:
         print("OK  seed.sql 执行完成")
     else:
         print(f"SKIP 已有 {seeded} 条判据，跳过 seed")
+
+    # R6-1 评测种子独立守卫（旧库升级补 14 条用例）
+    ev = conn.execute("SELECT COUNT(*) FROM eval_suite").fetchone()[0]
+    if ev == 0:
+        conn.executescript((ROOT / "data" / "seed-eval.sql").read_text(encoding="utf-8"))
+        print("OK  seed-eval.sql 执行完成（1 套 14 条）")
+    else:
+        print(f"SKIP 已有 {ev} 套评测，跳过 seed-eval")
 
     conn.commit()
     tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]

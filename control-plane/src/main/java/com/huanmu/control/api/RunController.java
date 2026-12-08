@@ -14,11 +14,14 @@ public class RunController {
     private final WorkflowEngine engine;
     private final JdbcTemplate jdbc;
     private final com.huanmu.control.media.MediaService media;
+    private final com.huanmu.control.eval.EvalService eval;
 
-    public RunController(WorkflowEngine engine, JdbcTemplate jdbc, com.huanmu.control.media.MediaService media) {
+    public RunController(WorkflowEngine engine, JdbcTemplate jdbc, com.huanmu.control.media.MediaService media,
+                         com.huanmu.control.eval.EvalService eval) {
         this.engine = engine;
         this.jdbc = jdbc;
         this.media = media;
+        this.eval = eval;
     }
 
     // ---- 项目（R2-1 提前最小落地：runs 需要归属项目）----
@@ -54,16 +57,39 @@ public class RunController {
         long projectId = ((Number) body.get("projectId")).longValue();
         String stage = (String) body.get("stage");
         Integer budget = body.get("budgetCredit") instanceof Number n ? n.intValue() : null;
+        Map<String, Object> input = new java.util.LinkedHashMap<>();
+        if (body.get("bestOf2Shots") instanceof List<?> l) input.put("bestOf2Shots", l);   // R5-4：同镜两候选取优
+        if (body.get("crashPoint") instanceof String cp && !cp.isBlank()) input.put("crashPoint", cp);   // R6-8① 测试钩子
         String inputJson = null;
-        if (body.get("bestOf2Shots") instanceof List<?> l) {   // R5-4：同镜两候选取优
+        if (!input.isEmpty()) {
             try {
-                inputJson = new com.fasterxml.jackson.databind.ObjectMapper()
-                    .writeValueAsString(Map.of("bestOf2Shots", l));
+                inputJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(input);
             } catch (Exception e) {
-                throw new IllegalArgumentException("bestOf2Shots 序列化失败", e);
+                throw new IllegalArgumentException("运行输入序列化失败", e);
             }
         }
         return ApiResponse.ok(engine.createRun(projectId, stage, budget, inputJson));
+    }
+
+    /** R6-8①：崩溃恢复续跑（RUNNING 步经 RETRY 回 READY，按幂等键续跑不二次扣费）。 */
+    @PostMapping("/runs/{runNo}/resume")
+    public Map<String, Object> resume(@PathVariable String runNo) {
+        return ApiResponse.ok(engine.resume(runNo));
+    }
+
+    /** R6-3：评测运行（机判优先 + NA mock judge + 基线回归门）。 */
+    @PostMapping("/evals/runs")
+    public Map<String, Object> evalRun(@RequestBody Map<String, Object> body) {
+        String suite = (String) body.getOrDefault("suiteCode", "manju-core");
+        String split = (String) body.getOrDefault("split", "ALL");
+        Long baseline = body.get("baselineRunId") instanceof Number n ? n.longValue() : null;
+        return ApiResponse.ok(eval.runSuite(suite, split, baseline));
+    }
+
+    /** R6-3：评测报告（逐条 diff + 回归清单）。 */
+    @GetMapping("/evals/runs/{evalRunId}/report")
+    public Map<String, Object> evalReport(@PathVariable long evalRunId) {
+        return ApiResponse.ok(eval.report(evalRunId));
     }
 
     /** R5-7：预估（价表 + 余额校验）。 */

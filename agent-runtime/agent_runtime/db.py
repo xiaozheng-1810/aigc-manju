@@ -49,3 +49,29 @@ def judge_rules(scopes: list[str]) -> list[dict[str, Any]]:
             scopes,
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def bindings(task_type: str) -> list[dict[str, Any]]:
+    """R6-6：task_type 绑定（必带/候选 + 字符预算），只读。"""
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT b.block_code, t.required, t.budget_chars FROM task_type_binding t "
+            "JOIN skill_block b ON b.id=t.block_id AND b.is_deleted=0 "
+            "WHERE t.task_type=? AND t.is_deleted=0 ORDER BY b.priority, b.block_code",
+            (task_type,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def eval_cases(suite_code: str, split: str | None = None) -> list[dict[str, Any]]:
+    """R6-1：评测用例只读加载（pytest 参数化 / Java 派发共用口径）。"""
+    with _conn() as c:
+        q = ("SELECT c.id, c.case_code, c.polarity, c.split, c.input_json, c.expect_json "
+             "FROM eval_case c JOIN eval_suite s ON s.id=c.suite_id "
+             "WHERE s.suite_code=? AND c.is_deleted=0 AND s.is_deleted=0")
+        args: list[Any] = [suite_code]
+        if split and split != "ALL":
+            q += " AND c.split=?"
+            args.append(split)
+        rows = c.execute(q + " ORDER BY c.id", args).fetchall()
+    return [dict(r) for r in rows]

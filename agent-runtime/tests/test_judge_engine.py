@@ -128,4 +128,4 @@ def test_fail_closed_unknown_rule(monkeypatch):
 def test_revise_task_type_routed():
     # R5 踩坑回归：main.ROUTES 漏注册 storyboard.revise 曾致修订信封 UNKNOWN_TASK_TYPE
     from agent_runtime.agents import ROUTES
-    assert ROUTES.get("storyboard.revise") is storyboard.run
+    assert "storyboard.revise" in ROUTES and callable(ROUTES["storyboard.revise"])

@@ -98,6 +98,26 @@ public class WorkflowEngine {
 
     // ---------- 驱动 ----------
 
+    // ---------- R6-8①：崩溃恢复 ----------
+
+    /** kill 后续跑：RUNNING 步经 RETRY 事件回 READY（不直接 UPDATE 状态），再 drive 按幂等键续跑。 */
+    public Map<String, Object> resume(String runNo) {
+        synchronized (driveLock) {
+            long runId = runId(runNo);
+            List<Map<String, Object>> running = jdbc.queryForList(
+                "SELECT id, step_key FROM wf_step WHERE run_id=? AND state='RUNNING' AND is_deleted=0", runId);
+            for (Map<String, Object> s : running) {
+                long stepId = ((Number) s.get("id")).longValue();
+                tx.executeWithoutResult(t -> {
+                    events.append(runId, stepId, EventType.RETRY, "resume-" + runNo + "-" + s.get("step_key"), null);
+                    advance(stepId, StepState.RUNNING, EventType.RETRY, false);
+                });
+            }
+            drive(runNo);
+            return runView(runNo);
+        }
+    }
+
     public void drive(String runNo) {
         synchronized (driveLock) {
             long runId = runId(runNo);
@@ -162,6 +182,7 @@ public class WorkflowEngine {
                 return;
             }
             persistContent(runId, result);   // R3：storyboard/shot_spec/judge_result 落库（判据证据不论成败都存）
+            persistAssembly(runId, stepId, taskId, result);   // R6-6：装配 manifest 落 assembly_log 系统指纹
             if (type == EventType.SUCCEED) {
                 for (JsonNode art : result.path("artifacts")) {
                     String refUri = art.path("refUri").asText();
@@ -251,6 +272,19 @@ public class WorkflowEngine {
     }
 
     // ---------- R3：分镜内容落库 + 定向修订 ----------
+
+    /** R6-6：回执带 assemblyManifest 即落 assembly_log（included/trimmed/字符数/system 指纹）。 */
+    private void persistAssembly(long runId, long stepId, String taskId, JsonNode result) {
+        JsonNode man = result.path("assemblyManifest");
+        if (man.isMissingNode() || man.isNull()) return;
+        String stepKey = jdbc.queryForObject("SELECT step_key FROM wf_step WHERE id=?", String.class, stepId);
+        String stage = jdbc.queryForObject("SELECT stage FROM wf_run WHERE id=?", String.class, runId);
+        String taskType = DagTemplates.def(stage, stepKey).taskType();
+        jdbc.update("INSERT INTO assembly_log (task_id, task_type, included, trimmed, total_chars, prompt_fp) VALUES (?,?,?,?,?,?)",
+            taskId, taskType, man.path("included").toString(),
+            man.path("trimmed").isNull() ? null : man.path("trimmed").toString(),
+            man.path("totalChars").asInt(), man.path("promptFp").asText());
+    }
 
     private void persistContent(long runId, JsonNode result) {
         for (JsonNode art : result.path("artifacts")) {

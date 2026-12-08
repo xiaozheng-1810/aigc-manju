@@ -143,23 +143,39 @@ public class MediaService {
         if (shots.isEmpty()) return okWith(taskId, "media_" + (sample ? "sample" : "full"), runNo,
             sample ? "media.sample" : "media.full", NF.objectNode().put("note", "无可提交镜头（账本已完成）"));
 
-        // 预占（乐观锁 + 硬刹车）
-        boolean reserved = reserve(runId, need);
-        if (!reserved) {
-            jdbc.update("UPDATE budget_token SET brake_status='BRAKED', update_time=CURRENT_TIMESTAMP WHERE run_id=?", runId);
-            return failed(taskId, "BUDGET_BRAKE", "预算不足，硬刹车：need=" + need);
-        }
-
         // 账本 + 幂等键（提交前查账；R5：IMAGE 候选槽 / AUDIO / best-of-2 两笔）
         ObjectNode keys = NF.objectNode();
         List<String> allKeys = new ArrayList<>();
         for (JsonNode s : shots) {
             int no = s.path("shotNo").asInt();
             for (String slot : slotsOf.get(no)) {
-                String channel = slot.split(":")[1];
                 String key = keyOf.get(slot);
                 keys.put(slot, key);
-                allKeys.add(key);
+                if (!doneKeys.contains(key)) allKeys.add(key);
+            }
+        }
+        // R6-8①：崩溃续跑不二次预占——先释放本步悬挂预占（上次崩溃遗留），再按未完成槽全额预占
+        int outstanding = 0;
+        for (String key : allKeys) {
+            Integer oc = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(est_credit),0) FROM gen_task WHERE run_id=? AND idempotency_key=? AND status<>'SUCCEEDED'",
+                Integer.class, runId, key);
+            outstanding += oc == null ? 0 : oc;
+        }
+        if (outstanding > 0) release(runId, outstanding);
+        crashIf("before_submit", runId);
+
+        // 预占（乐观锁 + 硬刹车）
+        boolean reserved = reserve(runId, need);
+        if (!reserved) {
+            jdbc.update("UPDATE budget_token SET brake_status='BRAKED', update_time=CURRENT_TIMESTAMP WHERE run_id=?", runId);
+            return failed(taskId, "BUDGET_BRAKE", "预算不足，硬刹车：need=" + need);
+        }
+        for (JsonNode s : shots) {
+            int no = s.path("shotNo").asInt();
+            for (String slot : slotsOf.get(no)) {
+                String channel = slot.split(":")[1];
+                String key = keyOf.get(slot);
                 if (doneKeys.contains(key)) continue;   // 已提交成功：不重复扣费
                 jdbc.update("INSERT INTO gen_task (run_id, shot_no, channel, provider, idempotency_key, est_credit, status) " +
                     "VALUES (?,?,?,?,?,?, 'PENDING') ON CONFLICT(idempotency_key) DO NOTHING",
@@ -191,6 +207,7 @@ public class MediaService {
             release(runId, need);   // 提交失败释放预占（DISPATCH/账本已落库，续跑按幂等键查账）
             throw e;
         }
+        crashIf("after_submit", runId);
 
         // R5：提交-查询-回填（指数退避轮询；悬挂超时交对账兜底）
         Map<String, JsonNode> done;
@@ -201,6 +218,7 @@ public class MediaService {
             throw e;
         }
         int actualTotal = 0;
+        crashIf("before_ingest", runId);
         ArrayNode tasks = NF.arrayNode();
         for (String key : allKeys) {
             JsonNode t = done.get(key);
@@ -459,6 +477,26 @@ public class MediaService {
     }
 
     // ---------- 预算 / 账本 ----------
+
+    /** R6-8① 崩溃钩子（测试专用）：run input_json.crashPoint 命中即 halt(93)，模拟三点位 kill。
+     *  一次性闩：触发前落 flag 文件，续跑不再二次 halt（崩溃恢复语义）。 */
+    private void crashIf(String point, long runId) {
+        String ij = jdbc.queryForObject("SELECT input_json FROM wf_run WHERE id=?", String.class, runId);
+        if (ij == null || ij.isBlank()) return;
+        try {
+            String cp = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ij).path("crashPoint").asText("");
+            if (!point.equals(cp)) return;
+            String runNo = jdbc.queryForObject("SELECT run_no FROM wf_run WHERE id=?", String.class, runId);
+            java.nio.file.Path flag = java.nio.file.Path.of("D:/dev/ideaWork/aigc-manju/data/runs", runNo, "crash-" + point + ".flag");
+            if (java.nio.file.Files.exists(flag)) return;
+            java.nio.file.Files.createDirectories(flag.getParent());
+            java.nio.file.Files.writeString(flag, point);
+            log.warn("R6-8 崩溃钩子触发: {} runNo={}", point, runNo);
+            Runtime.getRuntime().halt(93);
+        } catch (Exception e) {
+            log.warn("crashPoint 解析失败（忽略）: {}", e.getMessage());
+        }
+    }
 
     private boolean reserve(long runId, int amount) {
         return Boolean.TRUE.equals(tx.execute(s -> {
