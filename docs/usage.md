@@ -39,7 +39,7 @@ cd media-gateway; & "$env:USERPROFILE\.local\bin\uv.exe" run uvicorn media_gatew
 cd control-plane; $env:JAVA_HOME='D:\dev\sdk\jdk17'
 & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml spring-boot:run
 
-# 4) 前端：浏览器直接打开 frontend/prototype/index.html（live 模式连 8080/8001）
+# 4) 前端：浏览器直接打开 prototype/幻暮工作台原型.html（live 模式连 8080/8001）
 ```
 
 探活（**用 127.0.0.1，别用 localhost**，本机 IPv6 解析会慢/失败）：
