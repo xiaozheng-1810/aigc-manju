@@ -16,6 +16,8 @@ huanmu:
     timeout-seconds: 90
   contracts:
     dir: D:/dev/ideaWork/aigc-manju/contracts
+  media:
+    gateway-url: http://localhost:8001
   default-budget-credit: 600
 
 logging:

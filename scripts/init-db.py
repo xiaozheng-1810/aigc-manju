@@ -44,6 +44,29 @@ def main() -> int:
     conn = sqlite3.connect(db_path)
     conn.executescript((ROOT / "data" / "schema.sqlite.sql").read_text(encoding="utf-8"))
 
+    # 迁移：旧库 wf_event CHECK 缺 FAIL（R1 中途加入枚举）→ 重建表补齐，幂等
+    ddl = conn.execute("SELECT sql FROM sqlite_master WHERE name='wf_event'").fetchone()[0]
+    if "'FAIL'" not in ddl:
+        conn.executescript("""
+        CREATE TABLE wf_event_new (
+          id          INTEGER PRIMARY KEY AUTOINCREMENT,
+          run_id      INTEGER NOT NULL,
+          step_id     INTEGER NOT NULL,
+          event_type  TEXT    NOT NULL CHECK (event_type IN
+                      ('DISPATCH','SUCCEED','INSUFFICIENT','RETRY','REVISION_CAP','GATE_APPROVE','GATE_REVISE','BRAKE','FAIL')),
+          task_id     TEXT    NOT NULL,
+          payload_fp  TEXT,
+          seq_no      INTEGER NOT NULL,
+          create_time TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        INSERT INTO wf_event_new SELECT * FROM wf_event;
+        DROP TABLE wf_event;
+        ALTER TABLE wf_event_new RENAME TO wf_event;
+        CREATE UNIQUE INDEX IF NOT EXISTS uk_task_event ON wf_event(task_id, event_type, payload_fp);
+        CREATE INDEX IF NOT EXISTS idx_run_seq ON wf_event(run_id, seq_no);
+        """)
+        print("OK  迁移 wf_event：CHECK 枚举补齐 FAIL")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:

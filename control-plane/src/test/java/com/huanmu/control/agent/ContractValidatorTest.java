@@ -30,7 +30,8 @@ class ContractValidatorTest {
     static void setup() throws Exception {
         var props = new HuanmuProperties(
             new HuanmuProperties.Agent("python", ".", 30),
-            new HuanmuProperties.Contracts("D:/dev/ideaWork/aigc-manju/contracts"), 600);
+            new HuanmuProperties.Contracts("D:/dev/ideaWork/aigc-manju/contracts"),
+            new HuanmuProperties.Media("http://localhost:8001"), 600);
         validator = new ContractValidator(props);
     }
 

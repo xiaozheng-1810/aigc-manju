@@ -88,24 +88,44 @@ aigc-manju/
 - STORY(4)：story.premise → story.characters → **story.outline**🚪 → **story.script**🚪
 - BOARD(4)：board.compile → board.judge → **board.assets**🚪 → **board.confirm**🚪
 - MEDIA(7)：media.estimate → **media.sample**🚪 → media.full → media.identity → **media.edit**🚪 → media.reconcile → **media.final**🚪
-- R1 全部路由 echo；R2 起按 taskType 替换真实子图。
+- R1 全部路由 echo；R2 起内容步骤按 taskType 路由真实 mock 子图（market/story/storyboard/asset/noop），**media.\* 由 Java MediaService 直连网关，不走子进程**。
+
+### 3.6 R2 落地要点（踩坑记录，改代码前必读）
+
+- **人工门阻塞**：门步骤 SUCCEED → WAITING_GATE 时**不激活下游**；只有 GATE_APPROVE 才 activateNext。否则样片门形同虚设（全量先跑先扣费）。
+- **门事件 taskId 必须 run 级**：`gate-<runNo>-<stepKey>`。唯一键 (task_id,event_type,payload_fp) 是全局的，只用 stepKey 会让跨 run 的同决策被去重吞掉事件。
+- **跨 run 产物引用**：runs 按阶段独立。BOARD compile 的 scriptRef 由 Java 按 project 解析最新 script 产物；MediaService 按 project 取最新 storyboard。Python 经 `db.latest_artifact(ref)` 只读正文。
+- **FFmpeg drawtext 盘符转义**：fontfile 必须 `C\\:/Windows/Fonts/msyh.ttc`（双反斜杠，6.1.1 实测单反斜杠会把路径劈成位置参数 text，报 "Both text and text file provided"）。textfile 用相对路径 + cwd=media 目录；字幕 enable=`between(t\,a\,b)`。
+- **新项目锚点**：R2 mock 口径下 POST /api/projects 复制种子项目 8 锚点模板（真实登记流程 R4）；否则判据 SHOT-ANCHOR-REGISTERED 全挂 → 三轮修订用尽 ESCALATED。
+- **schema 漂移**：init-db.py 含 wf_event CHECK 枚举迁移（旧库缺 FAIL 时重建表）。改 CHECK 约束必须同步迁移，CREATE TABLE IF NOT EXISTS 不会更新旧表。
+- **R2 演示口径**：targetSec=24（3 镜×8s，0.5 步进简化分配；完整求解器 R3）；成本 3×(12+19)=93，sample 31 / full 62；种子项目 1001 是 60s 留给 R3。
 
 ## 4. 接口文档
 
 统一响应 `{code:0, msg:"ok", data:{...}}`；错误 code=400（参数）/409（状态冲突）。Base `http://localhost:8080`。CORS 开发期全放开。
 
-### 4.1 已实现（R0/R1）
+### 4.1 已实现（R0/R1/R2）
 
 | # | 方法 路径 | 请求 | 响应 data |
 |---|---|---|---|
-| 1 | POST `/api/projects` | `{name, topic, genre?, targetSec?, budgetCredit?}` | `{projectId, name}` |
+| 1 | POST `/api/projects` | `{name, topic, genre?, targetSec?, budgetCredit?}` | `{projectId, name}`（R2：自动复制种子锚点模板） |
 | 2 | GET `/api/projects` | — | `[{id,name,topic,genre,targetSec,budgetCredit}]` |
 | 3 | POST `/api/runs` | `{projectId, stage: MARKET\|STORY\|BOARD\|MEDIA, budgetCredit?}` | `{runNo, status, stage, steps:[{stepKey,state,revisionNo,isGate}], gates}` |
 | 4 | GET `/api/runs/{runNo}` | — | 同上 |
 | 5 | GET `/api/runs/{runNo}/timeline?fromSeq=0` | 增量拉取 | `{spentCredit, next: "HUMAN:step"\|"AGENT:step"\|"DONE"\|"ESCALATED:step"\|"FAILED:step", events:[{seq,step,type,taskId,fp,time}]}` |
 | 6 | POST `/api/runs/{runNo}/gates/{stepKey}/decision` | `{decision: APPROVE\|REVISE, comment?}` | `{stepKey, state, revisionNo, eventSeq}` |
+| 6b | GET `/api/runs/{runNo}/reconcile` | — | `{estTotal, actualTotal, diff, diffDetail}`（R2 最小版，规格 #15 提前落地） |
 
-runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门（echo 每步约 1s）。
+runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。MEDIA 阶段含 FFmpeg 渲染，createRun/放行可能耗时 10–30s。
+
+**media-gateway（:8001，R2，Java 内部调用，不直接对前端）**：
+
+| 方法 路径 | 请求 | 响应 |
+|---|---|---|
+| GET `/health` | — | `{ok, service, mode:"mock"}` |
+| POST `/media/estimate` | `{shotCount, bestOf2Shots?}` | `{estCredit, breakdown:{image,video}}`（读价表） |
+| POST `/media/submit` | `{runNo, mode: SAMPLE\|FULL, shots:[{shotNo,durationSec,sceneLabel,charsLabel,dialogue?}], keys:{"镜号:通道":幂等键}}` | `{tasks:[{shotNo,channel,submitId,status,file,estCredit,actualCredit}], dir}`（tasks.json 按幂等键去重） |
+| POST `/media/edit` | `{runNo, shots, aigcLabel?}` | `{path, durationSec, expectedSec, subtitleCount, aigcLabel}`（concat→字幕+AIGC 角标→film.mp4→ffprobe 验时长） |
 
 ### 4.2 规格已定义、R2–R6 落地（请求/响应形状按规格文档）
 
@@ -119,7 +139,7 @@ runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门（ec
 | 12 | GET `/api/storyboards/{id}/props?propAnchor=` | R4 | — | `{ledger:[{shotNo,prop,init,holder,end}], breaks:[{betweenShots:[3,4],reason}]}` |
 | 13 | POST `/api/runs/{runNo}/media/estimate` | R5 | `{storyboardId, bestOf2Shots?:[1,8]}` | `{estCredit, budgetLeft, breakdown:{image:{count,provider},video:{count,provider}}}` |
 | 14 | POST `/api/runs/{runNo}/media/submit` | R5 | `{mode: SAMPLE\|FULL, shotNos?}` | `{reserved, tasks:[{shotNo,channel,submitId,status}]}` |
-| 15 | GET `/api/runs/{runNo}/reconcile` | R5 | — | `{estTotal, actualTotal, diffDetail}` |
+| 15 | GET `/api/runs/{runNo}/reconcile` | R5 | — | `{estTotal, actualTotal, diffDetail}`（R2 最小版已落地，见 4.1 #6b；R5 补 best-of-2 差额明细） |
 | 16 | POST `/api/evals/runs` | R6 | `{suiteCode, split: DEV\|HOLDOUT, model?, baselineRunId?}` | `{evalRunId, caseCount, status}` |
 | 17 | GET `/api/evals/runs/{id}/report` | R6 | — | `{passRate, vsBaseline:{baseline,regressed[]}, failedCases[], gate: PASS\|BLOCK}` |
 | 18 | POST `/api/skills/assemble/preview` | R6 | `{taskType, budgetChars?, extraBlocks?[]}` | `{included:[{block,chars,source}], trimmed:[{block,reason}], totalChars, promptFp}` |
@@ -197,6 +217,10 @@ cd control-plane
 $env:JAVA_HOME='D:\dev\sdk\jdk17'
 & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test     # Java 测试
 & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml spring-boot:run  # 起控制面 :8080
+cd ..\media-gateway; uv sync; uv run uvicorn media_gateway.app:app --port 8001                # 起媒体网关 :8001
+pwsh -File scripts/e2e-r1-smoke.ps1                   # R1 API 冒烟（15 断言）
+pwsh -File scripts/e2e-r2-smoke.ps1                   # R2 全链路（16 断言）：四阶段→成片→账本
+node scripts/frontend-live-check.mjs                  # 原型 API 代码连真实后端
 ```
 
 ## 8. 规格全文行号索引（需要更细字段时再查）

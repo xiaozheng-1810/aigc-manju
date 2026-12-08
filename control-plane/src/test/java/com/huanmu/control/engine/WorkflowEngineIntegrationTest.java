@@ -49,6 +49,7 @@ class WorkflowEngineIntegrationTest {
         r.add("huanmu.agent.python", () -> root + "/agent-runtime/.venv/Scripts/python.exe");
         r.add("huanmu.agent.cwd", () -> root + "/agent-runtime");
         r.add("huanmu.contracts.dir", () -> root + "/contracts");
+        r.add("huanmu.media.gateway-url", () -> "http://localhost:8001");
     }
 
     @Autowired WorkflowEngine engine;
@@ -69,11 +70,11 @@ class WorkflowEngineIntegrationTest {
         assertTrue(evs.stream().anyMatch(e -> "DISPATCH".equals(e.get("type"))));
         assertTrue(evs.stream().anyMatch(e -> "SUCCEED".equals(e.get("type"))));
 
-        // 中文冒烟：echo 产物把 payload 原样带回，库里必须是无乱码中文
+        // 中文冒烟：mock 产物把项目 topic 原样带回，库里必须是无乱码中文
         String content = jdbc.queryForObject(
             "SELECT content_json FROM artifact_version WHERE run_id=(SELECT id FROM wf_run WHERE run_no=?) ORDER BY id LIMIT 1",
             String.class, runNo);
-        assertTrue(content.contains("青霄宗"), "中文乱码: " + content);
+        assertTrue(content.contains("觉醒"), "中文乱码: " + content);
 
         // 人工门放行 -> 整个 run SUCCEEDED
         Map<String, Object> decision = engine.gateDecision(runNo, "market.report", "APPROVE", null);

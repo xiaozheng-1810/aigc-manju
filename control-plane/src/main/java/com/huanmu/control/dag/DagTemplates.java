@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 四阶段 DAG 模板（一期 17 节点 / 9 人工门；R1 全部路由到 echo，R2 起逐个替换 taskType 实现）。
- * 线性依赖：第 i 步依赖第 i-1 步。
+ * 四阶段 DAG 模板（一期 17 节点 / 9 人工门）。
+ * R2：内容步骤路由真实 mock 子图；media.* 由 Java MediaService 直连网关（taskType 仅标记）。
  */
 public final class DagTemplates {
 
@@ -13,26 +13,26 @@ public final class DagTemplates {
 
     private static final Map<String, List<StepDef>> STAGES = Map.of(
         "MARKET", List.of(
-            new StepDef("market.research", "echo", false),
-            new StepDef("market.report",   "echo", true)),
+            new StepDef("market.research", "market.research", false),
+            new StepDef("market.report",   "market.report",   true)),
         "STORY", List.of(
-            new StepDef("story.premise",    "echo", false),
-            new StepDef("story.characters", "echo", false),
-            new StepDef("story.outline",    "echo", true),
-            new StepDef("story.script",     "echo", true)),
+            new StepDef("story.premise",    "story.premise",    false),
+            new StepDef("story.characters", "story.characters", false),
+            new StepDef("story.outline",    "story.outline",    true),
+            new StepDef("story.script",     "story.script",     true)),
         "BOARD", List.of(
-            new StepDef("board.compile", "echo", false),
-            new StepDef("board.judge",   "echo", false),
-            new StepDef("board.assets",  "echo", true),
-            new StepDef("board.confirm", "echo", true)),
+            new StepDef("board.compile", "storyboard.compile", false),
+            new StepDef("board.judge",   "storyboard.judge",   false),
+            new StepDef("board.assets",  "asset.register",     true),
+            new StepDef("board.confirm", "noop",               true)),
         "MEDIA", List.of(
-            new StepDef("media.estimate",  "echo", false),
-            new StepDef("media.sample",    "echo", true),
-            new StepDef("media.full",      "echo", false),
-            new StepDef("media.identity",  "echo", false),
-            new StepDef("media.edit",      "echo", true),
-            new StepDef("media.reconcile", "echo", false),
-            new StepDef("media.final",     "echo", true))
+            new StepDef("media.estimate",  "media", false),
+            new StepDef("media.sample",    "media", true),
+            new StepDef("media.full",      "media", false),
+            new StepDef("media.identity",  "media", false),
+            new StepDef("media.edit",      "media", true),
+            new StepDef("media.reconcile", "media", false),
+            new StepDef("media.final",     "media", true))
     );
 
     private DagTemplates() {}
@@ -45,5 +45,10 @@ public final class DagTemplates {
 
     public static long gateCount(String stage) {
         return of(stage).stream().filter(StepDef::isGate).count();
+    }
+
+    public static StepDef def(String stage, String stepKey) {
+        return of(stage).stream().filter(d -> d.stepKey().equals(stepKey)).findFirst()
+            .orElseThrow(() -> new IllegalArgumentException("未知步骤: " + stepKey));
     }
 }

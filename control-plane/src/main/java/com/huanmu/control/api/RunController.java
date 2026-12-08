@@ -31,6 +31,10 @@ public class RunController {
         jdbc.update("INSERT INTO project (name, topic, genre, target_sec, budget_credit) VALUES (?,?,?,?,?)",
             name, topic, genre, targetSec, budget);
         Long id = jdbc.queryForObject("SELECT last_insert_rowid()", Long.class);
+        // R2 mock 口径：新项目复制种子项目的标准锚点模板（真实锚点登记流程 R4 落地）
+        jdbc.update("INSERT OR IGNORE INTO asset_anchor (project_id, anchor_code, anchor_type, identity_lock, lock_enabled, spec_text) " +
+            "SELECT ?, anchor_code, anchor_type, identity_lock, lock_enabled, spec_text FROM asset_anchor " +
+            "WHERE project_id=(SELECT MIN(project_id) FROM asset_anchor WHERE is_deleted=0) AND is_deleted=0", id);
         return ApiResponse.ok(Map.of("projectId", id, "name", name));
     }
 
@@ -68,5 +72,14 @@ public class RunController {
         String decision = (String) body.get("decision");
         String comment = (String) body.get("comment");
         return ApiResponse.ok(engine.gateDecision(runNo, stepKey, decision, comment));
+    }
+
+    @GetMapping("/runs/{runNo}/reconcile")
+    public Map<String, Object> reconcile(@PathVariable String runNo) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "SELECT r.est_total AS estTotal, r.actual_total AS actualTotal, r.diff, r.diff_detail AS diffDetail " +
+            "FROM reconcile_record r JOIN wf_run w ON w.id=r.run_id WHERE w.run_no=?", runNo);
+        if (rows.isEmpty()) throw new IllegalArgumentException("该运行尚无对账记录: " + runNo);
+        return ApiResponse.ok(rows.get(0));
     }
 }

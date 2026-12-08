@@ -1,12 +1,14 @@
 package com.huanmu.control.engine;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.huanmu.control.agent.AgentClient;
 import com.huanmu.control.agent.HuanmuProperties;
 import com.huanmu.control.dag.DagTemplates;
 import com.huanmu.control.domain.EventType;
 import com.huanmu.control.domain.StepState;
+import com.huanmu.control.media.MediaService;
 import com.huanmu.control.store.EventStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,15 +36,17 @@ public class WorkflowEngine {
     private final JdbcTemplate jdbc;
     private final EventStore events;
     private final AgentClient agent;
+    private final MediaService media;
     private final HuanmuProperties props;
     private final TransactionTemplate tx;
     private final Object driveLock = new Object();
 
-    public WorkflowEngine(JdbcTemplate jdbc, EventStore events, AgentClient agent,
+    public WorkflowEngine(JdbcTemplate jdbc, EventStore events, AgentClient agent, MediaService media,
                           HuanmuProperties props, TransactionTemplate tx) {
         this.jdbc = jdbc;
         this.events = events;
         this.agent = agent;
+        this.media = media;
         this.props = props;
         this.tx = tx;
     }
@@ -100,10 +104,14 @@ public class WorkflowEngine {
                 });
                 setRunStatus(runId, "RUNNING");
 
-                JsonNode envelope = buildEnvelope(taskId, key, runNo, stepKey, revisionNo, stepKey, runId);
                 JsonNode result;
                 try {
-                    result = agent.execute(envelope);
+                    if (stepKey.startsWith("media.")) {
+                        result = media.handle(runNo, stepKey, runId, taskId);
+                    } else {
+                        JsonNode envelope = buildEnvelope(taskId, key, runNo, stepKey, revisionNo, runId);
+                        result = agent.execute(envelope);
+                    }
                 } catch (RuntimeException e) {
                     log.warn("agent 执行失败 {}: {}", taskId, e.getMessage());
                     tx.executeWithoutResult(s -> {
@@ -148,7 +156,7 @@ public class WorkflowEngine {
                         contentFp, content.toString());
                 }
                 advance(stepId, StepState.RUNNING, EventType.SUCCEED, isGate);
-                activateNext(runId, stepId);
+                if (!isGate) activateNext(runId, stepId);   // 人工门：下游必须等 APPROVE 才激活
             } else if (type == EventType.INSUFFICIENT) {
                 int rev = jdbc.queryForObject("SELECT revision_no FROM wf_step WHERE id=?", Integer.class, stepId);
                 if (rev < StateMachine.MAX_REVISION) {
@@ -177,7 +185,7 @@ public class WorkflowEngine {
                 throw new IllegalStateException("步骤不在人工门等待态: " + stepKey + " 当前 " + state);
             }
             int rev = ((Number) step.get("revision_no")).intValue();
-            String taskId = "gate-" + stepKey;
+            String taskId = "gate-" + runNo + "-" + stepKey;   // run 级作用域，避免跨 run 同决策被全局去重吞掉
             long seq;
             if ("APPROVE".equals(decision)) {
                 seq = tx.execute(s -> {
@@ -260,28 +268,60 @@ public class WorkflowEngine {
     // ---------- 内部 ----------
 
     private JsonNode buildEnvelope(String taskId, String key, String runNo, String stepKey,
-                                   int revisionNo, String taskType, long runId) {
-        // R1：taskType 全部 echo；R2 起按 DagTemplates.StepDef.taskType 路由真实子图
+                                   int revisionNo, long runId) {
+        Map<String, Object> run = jdbc.queryForMap("SELECT * FROM wf_run WHERE id=?", runId);
+        long projectId = ((Number) run.get("project_id")).longValue();
+        Map<String, Object> proj = jdbc.queryForMap("SELECT * FROM project WHERE id=?", projectId);
+        String stage = (String) run.get("stage");
+        String taskType = DagTemplates.def(stage, stepKey).taskType();
+
         ObjectNode env = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
         env.put("schemaVersion", "1.0");
         env.put("taskId", taskId);
         env.put("idempotencyKey", key);
-        env.put("taskType", "echo");
+        env.put("taskType", taskType);
         env.put("runNo", runNo);
         env.put("stepKey", stepKey);
         env.put("revisionNo", revisionNo);
-        env.putArray("upstreamRefs");
+
+        // 上游引用：分镜编译需要跨 run 解析最新剧本产物（STORY run → BOARD run）
+        ArrayNode refs = env.putArray("upstreamRefs");
+        String scriptRef = null;
+        if ("storyboard.compile".equals(taskType)) {
+            scriptRef = latestRefOfType(projectId, "script");
+            if (scriptRef != null) refs.add(scriptRef);
+        }
+        String sbRef = null;
+        if ("storyboard.judge".equals(taskType)) {
+            sbRef = "ref://storyboard/" + runNo + "/board.compile";
+            refs.add(sbRef);
+        }
+
         ObjectNode budget = env.putObject("budget");
         Map<String, Object> bt = jdbc.queryForMap("SELECT * FROM budget_token WHERE run_id=?", runId);
         int limit = ((Number) bt.get("limit_credit")).intValue();
         int reserved = ((Number) bt.get("reserved_credit")).intValue();
         budget.put("creditLimit", limit);
         budget.put("creditLeft", Math.max(0, limit - reserved));
+
         ObjectNode payload = env.putObject("payload");
+        payload.put("projectId", projectId);
         payload.put("stepKey", stepKey);
-        payload.put("stage", jdbc.queryForObject("SELECT stage FROM wf_run WHERE id=?", String.class, runId));
-        payload.put("topic", "青霄宗·废柴觉醒");
+        payload.put("stage", stage);
+        payload.put("topic", String.valueOf(proj.get("topic")));
+        payload.put("targetSec", ((Number) proj.get("target_sec")).doubleValue());
+        payload.put("episodeNo", 1);
+        if (scriptRef != null) payload.put("scriptRef", scriptRef);
+        if (sbRef != null) payload.put("storyboardRef", sbRef);
         return env;
+    }
+
+    private String latestRefOfType(long projectId, String artifactType) {
+        List<String> refs = jdbc.queryForList(
+            "SELECT av.ref_uri FROM artifact_version av JOIN wf_run r ON r.id=av.run_id " +
+            "WHERE r.project_id=? AND av.artifact_type=? AND av.is_deleted=0 ORDER BY av.id DESC LIMIT 1",
+            String.class, projectId, artifactType);
+        return refs.isEmpty() ? null : refs.get(0);
     }
 
     private String upstreamFp(long runId, String stepKey) {

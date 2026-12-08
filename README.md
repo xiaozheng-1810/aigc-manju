@@ -38,6 +38,8 @@ cd agent-runtime; uv sync; cd ..          # 3) Python 依赖（清华源可选 $
 cd control-plane
 $env:JAVA_HOME='D:\dev\sdk\jdk17'
 & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml spring-boot:run   # 4) 起控制面 :8080
+
+cd ..\media-gateway; uv sync; uv run uvicorn media_gateway.app:app --port 8001                  # 5) 起媒体网关 :8001（R2 成片需要）
 ```
 
 浏览器打开 `prototype/幻暮工作台原型.html` → 「运行时间线」页：自动探测控制面，**LIVE** 后可选阶段创建运行、看真实事件流、对人工门放行/打回；断连自动回退 MOCK。
@@ -53,10 +55,13 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/runs/<runNo>/gates
 ## 测试
 
 ```powershell
-cd agent-runtime; uv run pytest -q        # Python 22 条：契约/信封/中文子进程往返/指纹
+cd agent-runtime; uv run pytest -q        # Python 28 条：契约/信封/中文往返/指纹/内容 Agent/判据 fail-closed
 cd control-plane; & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test
                                           # Java 17 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成
 node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线冒烟
+pwsh -File scripts/e2e-r1-smoke.ps1       # R1 API 冒烟（15 断言，需控制面 :8080）
+pwsh -File scripts/e2e-r2-smoke.ps1       # R2 全链路（16 断言，需 :8080 + :8001）：四阶段 → 真实成片 → 账本 93/93/0
+node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后端（REVISE + 两门放行 → DONE）
 ```
 
 ## 进度（轮次制，每轮 tag 可回退）
@@ -65,7 +70,7 @@ node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线�
 |---|---|---|
 | R0 | 骨架 + 三契约 + 25 张表 + 种子 + 规则块 8 + FFmpeg + 环境自检 | ✅ tag `r0` |
 | R1 | Java 控制面（状态机/事件/幂等/子进程信封/5 端点）+ echo 子图 + 需求/开发文档 | ✅ tag `r1` |
-| R2 | 垂直切片：mock LLM → 分镜 → media-gateway → FFmpeg 真实成片 + 预算最小版 | ⏳ |
+| R2 | 垂直切片：mock LLM → 分镜 → media-gateway → FFmpeg 真实成片 + 预算最小版 | ✅ tag `r2` |
 | R3 | 时长求解器 + 判据引擎 + 定向修订 + violations | ⏳ |
 | R4 | 一致性三层：锚点/道具账本/尾帧链 + YuNet/SFace | ⏳ |
 | R5 | Provider 四通道 + 样片门 + best-of-2 + 对账 + 并发不超扣 | ⏳ |
