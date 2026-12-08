@@ -6,7 +6,7 @@ $checks = @(
   @{ Name='mvn';    Cmd='D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd'; Args=@('-version') },
   @{ Name='git';    Cmd='C:\Program Files\Git\cmd\git.exe';          Args=@('--version') },
   @{ Name='python'; Cmd='D:\dev\sdk\python-3.14.6\python.exe';       Args=@('--version') },
-  @{ Name='uv';     Cmd='uv';                                        Args=@('--version') },
+  @{ Name='uv';     Cmd="$env:USERPROFILE\.local\bin\uv.exe";        Args=@('--version') },
   @{ Name='node';   Cmd='node';                                      Args=@('--version') },
   @{ Name='ffmpeg'; Cmd='D:\dev\software\FFmpeg\ffmpeg.exe';         Args=@('-version') },
   @{ Name='ffprobe';Cmd='D:\dev\software\FFmpeg\ffprobe.exe';        Args=@('-version') }

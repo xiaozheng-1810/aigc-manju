@@ -87,6 +87,7 @@ node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后�
 
 ## 文档
 
+- `docs/usage.md` —— 使用说明：从零启动 / 完整演示 / 治理王牌 / 测试矩阵 / 排障
 - `docs/requirements.md` —— 功能需求 / 用户故事 / 验收标准 / 王牌用例
 - `docs/development.md` —— 接口文档 / 25 张表字典 / 技术选型 / 术语表 / 常用命令
 - `contracts/artifact-ref.md` —— ref:// 协议 + canonical JSON + 幂等键口径
