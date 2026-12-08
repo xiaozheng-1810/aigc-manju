@@ -18,7 +18,7 @@
 | 视觉度量 | OpenCV YuNet + SFace | R4 落地，onnx 预下载 `data/models/` | 检脸 + 128 维余弦 |
 | 前端 | 单文件原型 → React 19 + Vite | 原型已交付；工程化 R7 可选 | 端口 5173；设计系统 `design-system/default/MASTER.md` |
 | 测试 | JUnit 5 + pytest | mvn test / uv run pytest | 王牌用例见需求文档 §5 |
-| 真实模型（预留） | DeepSeek-V3/R1、Seedance、gpt-image、VLM | OpenAI 兼容，.env 注入 key | mock 默认；日志禁打 key |
+| 真实模型 | DeepSeek-V4.1-Flash（文本+judge 已接，model=`deepseek-flash`）；Seedance/Seedream/TTS（即梦 CLI 适配器待授权）；VLM 二期 | OpenAI 兼容，key=`DEEPSEEK_API_KEY` | mock 默认；日志禁打 key |
 
 **进程模型**：studio-web(5173) → control-plane(8080) → agent-runtime(子进程，无端口) / media-gateway(8001) / eval-runner(命令行)。Python 不写状态库。
 

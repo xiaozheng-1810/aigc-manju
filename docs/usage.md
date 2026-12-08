@@ -97,6 +97,7 @@ Invoke-RestMethod "$b/runs/$r/media/submit" -Method Post -ContentType 'applicati
 | `pwsh -File scripts/e2e-r1-smoke.ps1` … `r6` | 15/16/13/16/17/26 |
 | `node scripts/frontend-live-check.mjs` | 5 ALL OK |
 | `node scripts/prototype-smoke.mjs` | 16 页 ALL OK |
+| `uv run python ..\scripts\llm-real-smoke.py`（agent-runtime 目录，耗少量 tokens） | LLM/JUDGE REAL PASS |
 
 注意：e2e-r6 会自行停/起控制面三次（detached 拉起），跑完服务仍在；跑 e2e 期间不要并行跑依赖 8080 的其它测试。
 
@@ -112,7 +113,7 @@ Invoke-RestMethod "$b/runs/$r/media/submit" -Method Post -ContentType 'applicati
 
 ## 8. 已知限制
 
-1. 视觉为 mock 占位渲染（渐变+标签+字幕+「AI生成」角标），真实模型 key 预留未接（`HUANMU_EVAL_JUDGE=deepseek` 未接即抛）。
+1. 视觉为 mock 占位渲染（渐变+标签+字幕+「AI生成」角标）；文本+judge 已接 DeepSeek-V4.1-Flash（`HUANMU_LLM=real` / `HUANMU_EVAL_JUDGE=deepseek`，key=`DEEPSEEK_API_KEY`；默认 mock 不影响回归）；媒体三通道即梦/LibTV 适配器待授权。
 2. 单机 SQLite + 单写者，未做分布式/多实例。
 3. HOLDOUT 4 条评测用例只留档不参与 DEV 回归门。
 4. 崩溃钩子 crashPoint 仅测试用途，flag 闩一次性。

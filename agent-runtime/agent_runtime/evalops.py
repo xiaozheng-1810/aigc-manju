@@ -95,9 +95,24 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
 
 
 def judge_case(case: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
-    """NA 用例的 LLM-as-judge：mock 确定性打分；deepseek 配置位预留（未接即抛）。"""
+    """NA 用例的 LLM-as-judge：mock 确定性打分；deepseek = V4.1-Flash 思考模式判分。"""
     if JUDGE_MODEL == "deepseek":
-        raise NotImplementedError("DeepSeek-R1 judge 预留配置位，一期 mock")
+        import json as _json
+        from . import llm
+        system = ("你是漫剧台词 tone 判分器。只输出 JSON：{\"score\":0到1小数,\"reason\":\"一句话\"}。"
+                  "score=台词与说话人身份/语气设定的契合度：说话人可辨识、口吻符合修仙宗门人物设定得高分；"
+                  "说话人缺失、口吻错位或现代腔得低分。")
+        user = (f"说话人锚点：{raw.get('speaker', '')}\n台词：{raw.get('line', '')}\n"
+                "按 rubric 判分。")
+        out = llm.chat_raw(system, user, thinking=True)
+        try:
+            d = _json.loads(out["content"])
+            score = float(d.get("score", 0.0))
+        except (ValueError, TypeError) as e:
+            raise ValueError(f"judge 回答解析失败: {e}") from e
+        passed = (score >= 0.6) == bool(case["expect"]["passed"])
+        return {"score": score, "passed": passed, "model": "deepseek-v4.1-flash-judge",
+                "rawJudge": out["content"], "reasoning": out["reasoning"]}
     if JUDGE_MODEL != "mock":
         raise ValueError(f"未知 judge 模型: {JUDGE_MODEL}")
     name = str(raw.get("speaker", "")).replace("@CHR_", "")
