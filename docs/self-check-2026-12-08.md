@@ -62,7 +62,7 @@
 | 7 | Hikari pool=1 | SQLite 单写者串行化，演示口径 |
 | 8 | FFmpeg 6.1.1 静态版 | 来源 npmmirror ffmpeg-static（含 LICENSE）；无 ffprobe 之外的工具，R2 够用 |
 | 9 | 本地分支名 master | 改名 main 的命令触发确认弹窗未执行；推送用 `master:main` 映射，远端即 main |
-| 10 | **GitHub 未推送** | push 触发系统发布确认弹窗，1 小时无响应未执行；未绕过。本地 3 提交 + r0/r1 tag 就绪，远端 origin 已配置 |
+| 10 | **GitHub 已推送**（12-08 补） | 昨晚 push 被确认弹窗阻塞；今日用户确认后重试，直连被重置，改走系统代理 127.0.0.1:7897 推送成功：main 分支 + r0/r1 tag |
 
 ## 5. 明天第一件事
 
