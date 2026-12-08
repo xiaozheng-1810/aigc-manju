@@ -12,7 +12,9 @@ INSERT INTO price_table (provider, channel, unit, credit_per_unit, effective_fro
  ('mock-audio', 'AUDIO', 'per_line',   2, '2026-12-08 00:00:00'),
  ('mock-edit',  'EDIT',  'per_film',   0, '2026-12-08 00:00:00'),
  ('gpt-image',  'IMAGE', 'per_image', 12, '2026-12-08 00:00:00'),
- ('seedance',   'VIDEO', 'per_clip',  19, '2026-12-08 00:00:00');
+ ('seedance',   'VIDEO', 'per_clip',  19, '2026-12-08 00:00:00'),
+ ('jimeng-image','IMAGE','per_image',  0, '2026-12-08 00:00:00'),  -- R8：免费额度阶段 0，实测报价后回写
+ ('jimeng-video','VIDEO','per_sec',    2, '2026-12-08 00:00:00'); -- R8 实测：Seedance 1.0 Fast 720p 20 积分/10s
 
 -- 分镜判据 SHOT 18
 INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES

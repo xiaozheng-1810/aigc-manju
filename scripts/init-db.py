@@ -79,6 +79,15 @@ def main() -> int:
         conn.execute("ALTER TABLE eval_run ADD COLUMN verdict TEXT NOT NULL DEFAULT 'PASS'")
         print("OK  迁移 eval_run：增加 verdict")
 
+    # 迁移：R8 即梦价表行（旧库 seed 不重跑，独立守卫补行）
+    for prov, ch, unit, rate in (("jimeng-image", "IMAGE", "per_image", 0),
+                                 ("jimeng-video", "VIDEO", "per_sec", 2)):
+        conn.execute(
+            "INSERT INTO price_table (provider, channel, unit, credit_per_unit, effective_from) "
+            "SELECT ?,?,?,?,'2026-12-08 00:00:00' WHERE NOT EXISTS "
+            "(SELECT 1 FROM price_table WHERE provider=?)", (prov, ch, unit, rate, prov))
+    print("OK  迁移 price_table：即梦两行（image 免费阶段 0 / video per_sec 2）")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:

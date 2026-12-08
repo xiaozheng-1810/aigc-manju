@@ -105,6 +105,9 @@ def provider_for(channel: str) -> MockProvider:
     env = os.environ.get(f"HUANMU_PROVIDER_{channel}", "mock")
     if env == "mock":
         return MockProvider(channel, f"mock-{channel.lower()}", CONCURRENCY[channel])
+    if env == "jimeng":
+        from .jimeng import JimengProvider
+        return JimengProvider(channel, f"jimeng-{channel.lower()}", CONCURRENCY[channel])
     return RealProviderStub(channel, env, CONCURRENCY[channel])
 
 

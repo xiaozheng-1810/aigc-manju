@@ -111,7 +111,7 @@ public class MediaService {
         String stepKey = sample ? "media.sample" : "media.full";
         int stepRev = jdbc.queryForObject("SELECT revision_no FROM wf_step WHERE run_id=? AND step_key=?",
             Integer.class, runId, stepKey);
-        int imgPrice = unitPrice("IMAGE"), vidPrice = unitPrice("VIDEO"), audPrice = unitPrice("AUDIO");
+        double[] imgRow = priceRow("IMAGE"), vidRow = priceRow("VIDEO"), audRow = priceRow("AUDIO");
         // R5：提交前查账到槽位级——全槽已成功的镜整镜跳过；部分完成的镜只预占/记未完成的槽（重复提交不二次扣费）
         Map<Integer, List<String>> slotsOf = new LinkedHashMap<>();
         Map<String, String> keyOf = new LinkedHashMap<>();
@@ -135,7 +135,8 @@ public class MediaService {
                     "SELECT COUNT(*) FROM gen_task WHERE idempotency_key=? AND status='SUCCEEDED'", Integer.class, key);
                 if (done != null && done > 0) { doneKeys.add(key); continue; }
                 anyNew = true;
-                need += channel.equals("IMAGE") ? imgPrice : channel.equals("VIDEO") ? vidPrice : audPrice;
+                need += slotPrice(channel, channel.equals("IMAGE") ? imgRow : channel.equals("VIDEO") ? vidRow : audRow,
+                    s.path("durationSec").asDouble());
             }
             if (anyNew) pending.add(s);
         }
@@ -179,8 +180,9 @@ public class MediaService {
                 if (doneKeys.contains(key)) continue;   // 已提交成功：不重复扣费
                 jdbc.update("INSERT INTO gen_task (run_id, shot_no, channel, provider, idempotency_key, est_credit, status) " +
                     "VALUES (?,?,?,?,?,?, 'PENDING') ON CONFLICT(idempotency_key) DO NOTHING",
-                    runId, no, channel, "mock-" + channel.toLowerCase(), key,
-                    channel.equals("IMAGE") ? imgPrice : channel.equals("VIDEO") ? vidPrice : audPrice);
+                    runId, no, channel, providerName(channel), key,
+                    slotPrice(channel, channel.equals("IMAGE") ? imgRow : channel.equals("VIDEO") ? vidRow : audRow,
+                        s.path("durationSec").asDouble()));
             }
         }
 
@@ -533,12 +535,24 @@ public class MediaService {
         return n != null && n >= 2;   // IMAGE+VIDEO 都成功
     }
 
-    private int unitPrice(String channel) {
-        String prov = "mock-" + channel.toLowerCase();   // R5：四通道统一 mock-<channel>
-        Double p = jdbc.queryForObject(
-            "SELECT credit_per_unit FROM price_table WHERE provider=? AND channel=? AND is_deleted=0 ORDER BY effective_from DESC LIMIT 1",
-            Double.class, prov, channel);
-        return p == null ? 0 : p.intValue();
+    /** R8-T2：价表供应商随 HUANMU_PROVIDER_<channel> 环境切换（mock 默认 / jimeng / 自定义名）。 */
+    private String providerName(String channel) {
+        String env = System.getenv("HUANMU_PROVIDER_" + channel);
+        if (env == null || env.isBlank() || env.equals("mock")) return "mock-" + channel.toLowerCase();
+        if (env.equals("jimeng")) return "jimeng-" + channel.toLowerCase();
+        return env;
+    }
+
+    /** R8-T2：返回 {单价, 是否 per_sec}；per_sec 按时长计价（Seedance 实测 2 积分/s）。 */
+    private double[] priceRow(String channel) {
+        String prov = providerName(channel);
+        return jdbc.queryForObject(
+            "SELECT credit_per_unit, unit FROM price_table WHERE provider=? AND channel=? AND is_deleted=0 ORDER BY effective_from DESC LIMIT 1",
+            (rs, i) -> new double[]{rs.getDouble(1), "per_sec".equals(rs.getString(2)) ? 1 : 0}, prov, channel);
+    }
+
+    private int slotPrice(String channel, double[] row, double durationSec) {
+        return row[1] == 1 ? (int) (row[0] * Math.max(4, Math.ceil(durationSec))) : (int) row[0];
     }
 
     // ---------- 产物读取 ----------

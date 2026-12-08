@@ -1,0 +1,161 @@
+"""R8-T1 即梦 CLI 适配器：IMAGE(Seedream) / VIDEO(Seedance) 真供应商。
+
+实测规则（2026-12-08 手动链路摸出，见 docs/task-list.md T1）：
+① Seedance 全系 t2v 时长下限 4s 整数步进 → 向上取整 max(4, ceil(durationSec))；
+② 生成后版权校验失败 errorCode=20115 → 泛化提示词（去专有名词）重试一次；
+③ 报价阶段 error 5006（非会员 VIP 门）→ 模型兜底链换档（2.0 mini → 1.0 Fast）；
+④ 计价按时长：Seedance 1.0 Fast 720p 实测 20 积分/10s = 2/s（价表 jimeng-video per_sec）；
+⑤ 即梦水印在右下，一致性抽帧避开该区域（vision 侧口径）。
+信封/账本/幂等/预占零改动：render 同步阻塞在 worker executor 内，Semaphore 封顶并发。
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import subprocess
+from pathlib import Path
+
+from .common import ffmpeg
+from .providers import MockProvider
+
+CANVAS_NAME = "幻暮网关"
+MODEL_CHAIN = {"IMAGE": ["seedream_5.5", "seedream_5.0_lite"],
+               "VIDEO": ["seedance_2.0_mini", "seedance_pro_fast"]}
+MODEL_MIN_SEC = {"seedance_2.0_mini": 4, "seedance_pro_fast": 5}   # 规则①：下限随模型（实测 ms 校验）
+RESOLUTION = {"IMAGE": "2K", "VIDEO": "720p"}
+# 规则②：专有名词 → 泛化描述（实测 20115 触发词表）
+SANITIZE = {"沈青梧": "白衣剑修", "赵衡": "黑衣剑修", "长老": "灰袍长者",
+            "青霄宗": "古老宗门", "玄铁令": "令牌", "断剑": "长剑"}
+_canvas_cache: str | None = None
+
+
+class JimengError(RuntimeError):
+    def __init__(self, code, message, payload=None):
+        diag = ""
+        err = (payload or {}).get("error") or {}
+        ds = err.get("diagnostics") or (payload or {}).get("diagnostics") or []
+        if ds:
+            diag = " | " + "; ".join(str(x.get("detail", x)) if isinstance(x, dict) else str(x) for x in ds)
+        super().__init__(f"jimeng[{code}] {message}{diag}")
+        self.code, self.payload = code, payload or {}
+
+
+def _cli(args: list[str], timeout: int = 600) -> dict:
+    p = subprocess.run(["dreamina-canvas", *args, "--non-interactive", "--format", "json"],
+                       capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+    try:
+        out = json.loads(p.stdout or p.stderr)
+    except json.JSONDecodeError as e:
+        raise JimengError(-1, f"CLI 回执不可解析: {p.stdout[-200:]}{p.stderr[-200:]}") from e
+    if not out.get("ok"):
+        err = out.get("error") or {}
+        raise JimengError(err.get("code"), err.get("message"), out)
+    return out.get("data") or {}
+
+
+def canvas_id() -> str:
+    global _canvas_cache
+    if _canvas_cache:
+        return _canvas_cache
+    env = os.environ.get("HUANMU_JIMENG_CANVAS")
+    if env:
+        _canvas_cache = env
+        return env
+    cur = _cli(["canvas", "current"]).get("currentCanvas")
+    if cur and cur.get("canvas"):
+        _canvas_cache = cur["canvas"]["projectId"]
+    else:
+        _canvas_cache = _cli(["canvas", "create", CANVAS_NAME, "--use"])["project"]["projectId"]
+    return _canvas_cache
+
+
+def sanitize(prompt: str) -> str:
+    for k, v in SANITIZE.items():
+        prompt = prompt.replace(k, v)
+    return re.sub(r"@[A-Za-z0-9_一-鿿]+", "", prompt)
+
+
+def clip_seconds(duration_sec: float) -> int:
+    return max(4, math.ceil(duration_sec))          # 规则①
+
+
+def _prompt(t: dict) -> str:
+    return (f"修仙漫剧风格：{t.get('sceneLabel', '')}，{t.get('charsLabel', '')}，"
+            "清冷晨光，电影感构图，单一动作。")
+
+
+def _quote_item_error(q: dict) -> int | None:
+    items = q.get("items") or []
+    return items[0].get("error", {}).get("code") if items and items[0].get("error") else None
+
+
+def _generate(channel: str, t: dict, prompt: str) -> tuple[str, dict, int | None]:
+    """保存→报价(5006 换档)→run→20115 泛化重试一次。返回 (resourceId, 回执, 实际秒数)。"""
+    proj = canvas_id()
+    node_id = None
+    for model in MODEL_CHAIN[channel]:
+        dur = max(MODEL_MIN_SEC.get(model, 4), math.ceil(t["durationSec"])) if channel == "VIDEO" else None
+        args = ["node", "create" if node_id is None else "edit", channel.lower(),
+                "--project-id", proj, "--mode", "t2v" if channel == "VIDEO" else "t2i",
+                "--model", model, "--resolution", RESOLUTION[channel],
+                "--ratio", "16:9", "--count", "1", "--prompt", prompt,
+                "--title", f"网关镜{t['shotNo']}"]
+        if node_id:
+            args += ["--node-id", node_id]
+        if dur:
+            args += ["--duration", str(dur)]
+        data = _cli(args)
+        node_id = data["node"]["nodeId"]
+        q = _cli(["node", "quote", "--node-id", node_id, "--project-id", proj])
+        if _quote_item_error(q) == 5006:            # 规则③：VIP 门换档
+            continue
+        break
+    else:
+        raise JimengError(5006, "模型兜底链全部 VIP 受限")
+    for attempt in range(2):
+        run = _cli(["node", "run", "--node-id", node_id, "--project-id", proj,
+                    "--wait", "--timeout", "8m"], timeout=560)
+        sid = (run.get("submission") or {}).get("submitId") or ((run.get("items") or [{}])[0].get("submitId"))
+        if sid:
+            w = _cli(["operation", "wait", sid, "--project-id", proj], timeout=560)
+            res = (w.get("resources") or [{}])[0]
+        else:
+            res = ((run.get("node") or {}).get("resources") or [{}])[0]
+        state = res.get("state") or res.get("status")
+        if state in ("success", "succeeded", "SUCCEEDED"):
+            return res["resourceId"], res, dur
+        if res.get("errorCode") == 20115 and attempt == 0:   # 规则②：版权门泛化重试
+            prompt = sanitize(prompt)
+            _cli(["node", "edit", channel.lower(), "--node-id", node_id, "--project-id", proj,
+                  "--mode", "t2v" if channel == "VIDEO" else "t2i", "--prompt", prompt])
+            continue
+        raise JimengError(res.get("errorCode"), res.get("message") or f"生成终态 {state} runKeys={list(run)} waitRes={res}", res)
+    raise JimengError(20115, "版权校验重试后仍失败")
+
+
+class JimengProvider(MockProvider):
+    """即梦真供应商：render = 提交+等待+下载，同步阻塞于 worker executor。"""
+
+    real = True
+
+    def render(self, d: Path, t: dict) -> dict:
+        if self.channel not in ("IMAGE", "VIDEO"):
+            raise NotImplementedError(f"jimeng {self.channel} 通道待接（AUDIO TTS 见 T1 余量）")
+        prompt = _prompt(t)
+        res_id, res, dur = _generate(self.channel, t, prompt)
+        if self.channel == "IMAGE":
+            base = f"shot{t['shotNo']}" + (f"-{t['cand']}" if t.get("cand") is not None else "") + ".png"
+            _cli(["resource", "download", res_id, "--project-id", canvas_id(),
+                  "--output", str(d / base)])
+            return {"file": base, "faceKey": t.get("faceKey"),
+                    "jimengResourceId": res_id, "jimengCredits": res.get("creditsAmount")}
+        base = f"shot{t['shotNo']}.mp4"
+        _cli(["resource", "download", res_id, "--project-id", canvas_id(),
+              "--output", str(d / base)])
+        ffmpeg(["-sseof", "-0.2", "-i", base, "-update", "1", "-frames:v", "1",
+                f"last{t['shotNo']}.png"], d)
+        return {"file": base, "lastFrame": f"last{t['shotNo']}.png",
+                "jimengResourceId": res_id, "jimengCredits": res.get("creditsAmount"),
+                "durationSec": dur}

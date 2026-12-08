@@ -8,7 +8,7 @@
 
 ### T1 R8 媒体三通道适配器（即梦 CLI → media-gateway provider）【P0】
 - 改动：`providers.py` RealProviderStub → JimengCliProvider；IMAGE=Seedream（会员 5.5/非会员按准入）、VIDEO=Seedance 兜底链、AUDIO=TTS（voice ls 选音色）；submit→submitId 落账本、operation wait→query、resource download→本地产物；信封/账本/幂等/预占零改动
-- 内置实测规则：① 时长向上取整 ≥4 整数秒（求解器 0.5 步进转换层）② 20115 版权校验失败→泛化提示词重试一次 ③ 报价 5006 VIP 门→非会员换档 seedance_pro_fast 720p ④ 计价 20 积分/10s 按时长口径 ⑤ 即梦水印右下，一致性抽帧避开该区域
+- 内置实测规则：① 时长向上取整且下限随模型（2.0 mini 4s / 1.0 Fast 5s，整数步进；求解器 0.5 步进转换层）② 20115 版权校验失败→泛化提示词重试一次 ③ 报价 5006 VIP 门→非会员换档 seedance_pro_fast 720p ④ 计价 20 积分/10s 按时长口径 ⑤ 即梦水印右下，一致性抽帧避开该区域
 - 验收：e2e-real-smoke 1 镜绿（真图过 YuNet/SFace）；mock 全矩阵不变
 - 依赖：即梦授权 ✅、实测规则 ✅、剩余免费出图 2 次 / 积分 20（当晚过期需充值或等免费额度）
 
@@ -58,3 +58,38 @@
 ## 三、建议顺序
 
 T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查收口）→ T5 → T6 可选 → 二期按 P1/P3/P4/P6 优先（部署与治理先行，规模量后置）。
+
+## 四、可执行清单（命令级，按依赖序）
+
+### T1+T2 即梦适配器与价表（今晚积分窗口优先）
+1. ✅ `media_gateway/jimeng.py` 适配器（五规则）+ `providers.provider_for` jimeng 分支
+2. ✅ `common.price_row/clip_price` + `app.py` estimate/submit 按时长 + Java `priceRow/slotPrice/providerName` 环境选价
+3. ✅ `seed.sql` + `init-db.py` 迁移 jimeng 两行；`scripts/set-price.py` 校准回写
+4. ✅ `tests/test_jimeng_adapter.py` 6 条 fake-CLI 单测；网关 24 / Java 17 绿
+5. ⏸ `pwsh -File scripts/e2e-real-smoke.ps1`：代码就绪+余额预检；**阻塞于积分**（余额 2；前几轮解析失败在服务端已耗额度；Seedream 5.5 付费档 VIP 门 5006）→ 充值后复跑
+6. ⏳ 余量：AUDIO TTS 通道（voice ls 选音色→node create audio）、element 主体参考接一致性、e2e-r2/r5/r6 断言按 per_sec 口径复核
+7. ⏳ commit + push（tag r8）——代码部分已提交，冒烟绿后补 tag
+
+### T3 真实文本全链路
+1. `$env:HUANMU_LLM='real'` 起 agent 子图环境，控制面建 BOARD run 跑全流程（判据 fail-closed 实测）
+2. `$env:HUANMU_EVAL_JUDGE='deepseek'` 跑 `POST /api/evals/runs` 与 mock 基线 diff，退步逐条解释
+3. 结果注记 development.md §3.11 + commit
+
+### T4 DESIGN.md + 自查
+1. 按 learn-taste 口径沉淀设计规则（带用户原话+日期）入 `DESIGN.md`
+2. `docs/self-check-2026-12-08.md` §4 十条偏差逐条对准注记
+3. commit
+
+### T5 在线原型同步
+1. 读 html skill → vm 环境 lark-cli apps +deploy/+release-get 重发 `prototype/幻暮工作台原型.html`
+2. 在线 16 页冒烟绿 → 更新 README 在线链接注记
+
+### T6 R7 前端工程化（可选）
+1. `npm create vite@latest studio-web -- --template react-ts` + Tailwind 4 + React Query
+2. 17 路由接真实 API（对照原型 picker 规范）；build + live 冒烟绿
+
+### 二期首四件（P1/P3/P4/P6）
+1. P1：`deploy/docker-compose.yml` 三容器+nginx+持久卷；compose up 全矩阵绿
+2. P3：`mcp-server/` 暴露 run/gate/estimate/eval 四 tool；外部 Agent 走完一次生产
+3. P4：判据 36→138 按四族分批补，每批参数化测试绿
+4. P6：评测套扩到 20 + HOLDOUT 门启用；BLOCK 演练绿

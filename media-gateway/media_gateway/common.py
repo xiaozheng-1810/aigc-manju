@@ -24,16 +24,27 @@ def run_dir(run_no: str) -> Path:
     return d
 
 
-def price(channel: str, provider: str = None) -> float:
+def price_row(channel: str, provider: str = None) -> tuple[float, str]:
     prov = provider or {"IMAGE": "mock-image", "VIDEO": "mock-video",
                         "AUDIO": "mock-audio", "EDIT": "mock-edit"}[channel]
     with sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True) as c:
         row = c.execute(
-            "SELECT credit_per_unit FROM price_table WHERE provider=? AND channel=? AND is_deleted=0 ORDER BY effective_from DESC LIMIT 1",
+            "SELECT credit_per_unit, unit FROM price_table WHERE provider=? AND channel=? AND is_deleted=0 ORDER BY effective_from DESC LIMIT 1",
             (prov, channel)).fetchone()
     if row is None:
         raise HTTPException(400, f"价表缺失: {prov}/{channel}")
-    return float(row[0])
+    return float(row[0]), row[1]
+
+
+def price(channel: str, provider: str = None) -> float:
+    return price_row(channel, provider)[0]
+
+
+def clip_price(channel: str, provider: str, duration_sec: float) -> float:
+    """R8-T2：per_sec 供应商按时长计价（Seedance 下限 4s 整数步进）；其余按件。"""
+    import math
+    rate, unit = price_row(channel, provider)
+    return rate * max(4, math.ceil(duration_sec)) if unit == "per_sec" else rate
 
 
 def ffmpeg(args: list[str], cwd: Path) -> None:

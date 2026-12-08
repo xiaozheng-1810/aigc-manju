@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from . import vision
-from .common import FFPROBE, drawtext, ffmpeg, ledger, price, run_dir, save_ledger
+from .common import FFPROBE, clip_price, drawtext, ffmpeg, ledger, price, price_row, run_dir, save_ledger
 from .providers import provider_for
 from .workers import WorkerPool
 
@@ -47,6 +47,7 @@ class EstimateReq(BaseModel):
     shotCount: int = Field(ge=1)
     bestOf2Shots: list[int] = []
     dialogueCount: int = 0
+    durations: list[float] = []      # R8-T2：per_sec 供应商按时长估价；缺省按 5s/镜
 
 
 class SubmitReq(BaseModel):
@@ -86,7 +87,8 @@ class IdentityReq(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "media-gateway", "mode": "mock",
+    return {"ok": True, "service": "media-gateway",
+            "mode": "real" if any(p.real for p in POOL.providers.values()) else "mock",
             "providers": {ch: p.name for ch, p in POOL.providers.items()},
             "concurrency": {p.name: p.concurrency for p in POOL.providers.values()}}
 
@@ -96,13 +98,18 @@ def estimate(req: EstimateReq):
     img_n = req.shotCount + len(req.bestOf2Shots)
     vid_n = req.shotCount
     aud_n = req.dialogueCount
-    img, vid, aud = price("IMAGE"), price("VIDEO"), price("AUDIO")
+    img, vid, aud = (price(ch, POOL.providers[ch].name) for ch in ("IMAGE", "VIDEO", "AUDIO"))
+    vid_unit = price_row("VIDEO", POOL.providers["VIDEO"].name)[1]
+    durs = req.durations or [5.0] * req.shotCount
+    vid_total = (sum(clip_price("VIDEO", POOL.providers["VIDEO"].name, x) for x in durs)
+                 if vid_unit == "per_sec" else vid_n * vid)
     return {
-        "estCredit": int(img_n * img + vid_n * vid + aud_n * aud),
+        "estCredit": int(img_n * img + vid_total + aud_n * aud),
         "breakdown": {
-            "image": {"count": img_n, "provider": "mock-image", "unitCredit": img},
-            "video": {"count": vid_n, "provider": "mock-video", "unitCredit": vid},
-            "audio": {"count": aud_n, "provider": "mock-audio", "unitCredit": aud},
+            "image": {"count": img_n, "provider": POOL.providers["IMAGE"].name, "unitCredit": img},
+            "video": {"count": vid_n, "provider": POOL.providers["VIDEO"].name, "unitCredit": vid,
+                      "unit": vid_unit, "estCredit": int(vid_total)},
+            "audio": {"count": aud_n, "provider": POOL.providers["AUDIO"].name, "unitCredit": aud},
         },
     }
 
@@ -132,7 +139,8 @@ def submit(req: SubmitReq):
             cand = int(slot.rsplit(":", 1)[1]) if slot.count(":") == 2 else None
             rec = {"shotNo": s.shotNo, "channel": channel, "submitId": f"mock-{key[:10]}",
                    "status": "PENDING", "file": None,
-                   "estCredit": int(price(channel)), "actualCredit": 0,
+                   "estCredit": int(clip_price(channel, POOL.providers[channel].name, s.durationSec)),
+                   "actualCredit": 0,
                    "runNo": req.runNo, "key": key,
                    "groupKeys": [req.keys[k] for k in img_keys] if cand is not None else None,
                    "params": {"shotNo": s.shotNo, "durationSec": s.durationSec,
