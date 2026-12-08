@@ -39,3 +39,13 @@ def anchors(project_id: int) -> list[dict[str, Any]]:
             (project_id,),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def judge_rules(scopes: list[str]) -> list[dict[str, Any]]:
+    with _conn() as c:
+        q = ",".join("?" for _ in scopes)
+        rows = c.execute(
+            f"SELECT id, rule_code, scope, severity, incident_ref, fix_hint FROM judge_rule WHERE scope IN ({q}) AND is_deleted=0 ORDER BY id",
+            scopes,
+        ).fetchall()
+    return [dict(r) for r in rows]

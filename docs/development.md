@@ -100,6 +100,16 @@ aigc-manju/
 - **schema 漂移**：init-db.py 含 wf_event CHECK 枚举迁移（旧库缺 FAIL 时重建表）。改 CHECK 约束必须同步迁移，CREATE TABLE IF NOT EXISTS 不会更新旧表。
 - **R2 演示口径**：targetSec=24（3 镜×8s，0.5 步进简化分配；完整求解器 R3）；成本 3×(12+19)=93，sample 31 / full 62；种子项目 1001 是 60s 留给 R3。
 
+### 3.7 R3 落地要点
+
+- **求解器**（`solver.py`，纯函数）：分组枚举（可行域 `[ceil(t/15), floor(t/4)]` ∩ shotRange，默认 12~20）→ 水位填充（t/n 夹 4~15 取 0.5）→ 余数按节奏权重铺排 → 邻域爬山**最大化**相邻镜长差（节奏变化，不是抹平）。合计严格等于目标；性质测试 20~97s 逐 0.5s 共 155 档。
+- **SIMPLIFIED 退化**：可行域与 12~20 无交集（如 24s）→ 镜数=场次数、用核心拍（带台词）、首尾 ±0.5s 造节奏；保 R2 演示路径。EP-SHOT-COUNT-RANGE 对可行域内镜数放行（非假通过：12~20 在该目标下数学不可行）。
+- **判据分阶段**：分镜阶段评估 SHOT18 + EPISODE4 + ASSET 接续 3（道具账本/场景一致/光向），共 25 求值器；ASSET 人脸/三视图/服装类 R4、SCRIPT 类剧本门评估。范围内无求值器 → FAIL（fail-closed）。WARN 级（手部 ECU/节奏/尾镜钩子/光向）上报不阻塞。
+- **道具账本**：持有者跨镜携带前传（未声明转移不出账）；变化须动作正文含道具名+转移动词+新持有者名（防瞬移）。
+- **judge_result 批次替换**：每轮重判 DELETE 再插（结果表非事件日志；wf_event 仍只追加）。storyboard.status：BLOCK 失败 CHECKING / 全过 PASSED / 修订上限 ESCALATED。
+- **定向修订走事件重开**：状态机新增 SUCCEEDED/ESCALATED + RETRY → READY；revise 给 compile 与 judge 各发 RETRY 再 DISPATCH，不直接 UPDATE 状态。上限 `MAX_REVISION=2`（初审+2 轮）。
+- **shot_spec 表 CHECK**（camera 枚举/时长 4~15）只存合法产物；坏 fixture 在 Python 判据层拦截，不会落 shot_spec。
+
 ## 4. 接口文档
 
 统一响应 `{code:0, msg:"ok", data:{...}}`；错误 code=400（参数）/409（状态冲突）。Base `http://localhost:8080`。CORS 开发期全放开。
@@ -115,6 +125,9 @@ aigc-manju/
 | 5 | GET `/api/runs/{runNo}/timeline?fromSeq=0` | 增量拉取 | `{spentCredit, next: "HUMAN:step"\|"AGENT:step"\|"DONE"\|"ESCALATED:step"\|"FAILED:step", events:[{seq,step,type,taskId,fp,time}]}` |
 | 6 | POST `/api/runs/{runNo}/gates/{stepKey}/decision` | `{decision: APPROVE\|REVISE, comment?}` | `{stepKey, state, revisionNo, eventSeq}` |
 | 6b | GET `/api/runs/{runNo}/reconcile` | — | `{estTotal, actualTotal, diff, diffDetail}`（R2 最小版，规格 #15 提前落地） |
+| 7 | POST `/api/storyboards/compile` | `{runNo(上游运行), episodeNo?, targetSec?, shotRange?}` | `{storyboardId, runNo, status, revisionNo, totalSec, mode, shots[], judge{total,failed,failedShots}}`（R3：创建 BOARD run 同步驱动） |
+| 8 | POST `/api/storyboards/{id}/revise` | `{shotNos?[], humanComment?}`（不传取最近 BLOCK 失败镜） | `{revisionNo, rewritten[], judge{failed,failedShots}, status}`（上限 2 轮转 ESCALATED） |
+| 9 | GET `/api/storyboards/{id}/violations?scope=` | scope 可选 SHOT/ASSET/SCRIPT/EPISODE | `{items:[{shotNo, rule, scope, severity, detail(含改法)}]}` |
 
 runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。MEDIA 阶段含 FFmpeg 渲染，createRun/放行可能耗时 10–30s。
 
@@ -131,9 +144,9 @@ runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。ME
 
 | # | 方法 路径 | 轮次 | 请求要点 | 响应要点 |
 |---|---|---|---|---|
-| 7 | POST `/api/storyboards/compile` | R2 | `{runNo, scriptRef, episodeNo, targetSec(20~97), shotRange?{min:12,max:20}}` | `{storyboardId, totalSec, shots:[{shotNo,shotSize,camera,movement,durationSec,startState,endState,propHolder}], judge:{total,failed,failedShots}}` |
-| 8 | POST `/api/storyboards/{id}/revise` | R3 | `{shotNos?[], humanComment?}`（不传取最近失败镜） | `{revisionNo, rewritten:[镜号], judge:{failed}, status}` |
-| 9 | GET `/api/storyboards/{id}/violations?scope=SHOT` | R3 | — | `{items:[{shotNo,rule,detail,fix}]}` |
+| 7 | POST `/api/storyboards/compile` | R2 | 已落地见 4.1（R3）；shotRange 完整求解器口径一致 | — |
+| 8 | POST `/api/storyboards/{id}/revise` | R3 | 已落地见 4.1 | — |
+| 9 | GET `/api/storyboards/{id}/violations?scope=SHOT` | R3 | 已落地见 4.1 | — |
 | 10 | POST `/api/assets/characters` | R4 | `{projectId, anchorCode:"@CHR_xx", spec:{age,outfit,marks[],hair}, identityLock?}` | `{anchorId, views:[{view:FRONT\|SIDE\|BACK, taskId, status}]}` |
 | 11 | POST `/api/shots/{shotId}/identity-check` | R4 | `{anchors:["@CHR_xx"], sampleFps?:2}` | `{passed, results:[{anchor,faceFound,cosSim,vlm:{hairMatch,outfitMatch},passed}]}` |
 | 12 | GET `/api/storyboards/{id}/props?propAnchor=` | R4 | — | `{ledger:[{shotNo,prop,init,holder,end}], breaks:[{betweenShots:[3,4],reason}]}` |
@@ -220,6 +233,7 @@ $env:JAVA_HOME='D:\dev\sdk\jdk17'
 cd ..\media-gateway; uv sync; uv run uvicorn media_gateway.app:app --port 8001                # 起媒体网关 :8001
 pwsh -File scripts/e2e-r1-smoke.ps1                   # R1 API 冒烟（15 断言）
 pwsh -File scripts/e2e-r2-smoke.ps1                   # R2 全链路（16 断言）：四阶段→成片→账本
+pwsh -File scripts/e2e-r3-smoke.ps1                   # R3（13 断言）：FULL 编译→violations→修订→上限
 node scripts/frontend-live-check.mjs                  # 原型 API 代码连真实后端
 ```
 

@@ -32,7 +32,12 @@ public final class StateMachine {
             EventType.REVISION_CAP, StepState.ESCALATED),
         StepState.FAILED, Map.of(
             EventType.RETRY, StepState.READY,
-            EventType.REVISION_CAP, StepState.ESCALATED)
+            EventType.REVISION_CAP, StepState.ESCALATED),
+        // R3 定向修订：人工驱动重开已完成/已升级步骤（仍走事件，不直接 UPDATE 状态）
+        StepState.SUCCEEDED, Map.of(
+            EventType.RETRY, StepState.READY),
+        StepState.ESCALATED, Map.of(
+            EventType.RETRY, StepState.READY)
     );
 
     private StateMachine() {}

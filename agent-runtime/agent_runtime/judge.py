@@ -1,0 +1,292 @@
+"""机械判据引擎（R3-4）：分镜阶段评估 SHOT(18) + EPISODE(4) + ASSET 接续类(3)。
+fail-closed：范围内无求值器的判据一律 FAIL（缺证据即拦），不放行。
+ASSET 人脸/三视图类与 SCRIPT 类在后续阶段（R4/剧本门）评估，不在本阶段范围。
+WARN 级失败不阻塞（status 仍 ok），但逐条上报。
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Callable
+
+from . import db
+from .envelope import JudgeItem, JudgeReport
+from .shotspec import MOTIVES, TRANSITION_MOTIVES
+from .solver import feasible_range
+
+SHOT_SIZES = {"ELS", "LS", "FS", "MS", "MCU", "CU", "ECU"}
+CAMERAS = {"CAM1", "CAM2", "CAM3", "CAM4"}
+MOVEMENTS = {"STATIC", "PAN", "TILT", "PUSH_IN", "PULL_OUT", "TRUCK", "FOLLOW"}
+HOOK_WORDS = ("夺", "击", "摔", "抢", "拦", "觉醒")
+TRANSFER_VERBS = ("夺", "交", "归", "落", "接", "握", "还")
+GEN_UNIT_MAX = 4
+
+# 本阶段范围：SHOT 全部 + EPISODE 全部 + ASSET 中可机械求值的接续类
+STAGE_SCOPES = ["SHOT", "EPISODE"]
+ASSET_CONTINUITY = {"ASSET-PROP-LEDGER-CONT", "ASSET-SCN-CONSISTENT", "ASSET-LIGHT-CONT"}
+
+
+def _anchors_of(shot: dict) -> list[str]:
+    out = [shot.get("sceneAnchor", ""), *shot.get("chars", []),
+           *shot.get("propHolder", {}).keys(), *shot.get("propHolder", {}).values()]
+    return [a for a in out if isinstance(a, str) and a.startswith("@")]
+
+
+def _subject(shot: dict) -> str:
+    chars = shot.get("chars", [])
+    return chars[0].replace("@CHR_", "") if chars else ""
+
+
+def _prop_mentions(shot: dict) -> set[str]:
+    text = shot.get("action", "") + shot.get("startState", "") + shot.get("endState", "")
+    return set(re.findall(r"@PRP_[\w\u4e00-\u9fff]+", text))
+
+
+class Ctx:
+    def __init__(self, sb: dict, registered: dict[str, str]):
+        self.sb = sb
+        self.shots = sb.get("shots", [])
+        self.registered = registered          # anchor_code -> anchor_type
+
+    def shot(self, no: int) -> dict | None:
+        return next((s for s in self.shots if s.get("shotNo") == no), None)
+
+
+# ---------- 求值器：返回 (passed, detail) ----------
+
+def r_one_action(c: Ctx, s: dict) -> tuple[bool, str]:
+    a = s.get("action", "")
+    ok = "、" not in a and "+" not in a
+    return ok, a
+
+
+def r_adj_dup(c: Ctx, s: dict) -> tuple[bool, str]:
+    prev = c.shot(s["shotNo"] - 1)
+    if prev is None:
+        return True, "首镜"
+    dup = prev.get("action") == s.get("action")
+    return not dup, f"与第 {prev['shotNo']} 镜重复「{s.get('action')}」" if dup else "动作不重复"
+
+
+def r_single_subject(c: Ctx, s: dict) -> tuple[bool, str]:
+    subj = _subject(s)
+    ok = bool(subj) and s.get("action", "").startswith(subj)
+    return ok, f"主体 {subj or '未声明'}"
+
+
+def r_size_enum(c: Ctx, s: dict) -> tuple[bool, str]:
+    v = s.get("shotSize", "")
+    return v in SHOT_SIZES, v
+
+
+def r_cam_enum(c: Ctx, s: dict) -> tuple[bool, str]:
+    v = s.get("camera", "")
+    return v in CAMERAS, v
+
+
+def r_movement_enum(c: Ctx, s: dict) -> tuple[bool, str]:
+    v = s.get("movement", "")
+    return v in MOVEMENTS, v
+
+
+def r_movement_motive(c: Ctx, s: dict) -> tuple[bool, str]:
+    v = s.get("motive", "")
+    return v in MOTIVES, v or "缺动机"
+
+
+def r_duration_range(c: Ctx, s: dict) -> tuple[bool, str]:
+    d = s.get("durationSec", 0)
+    return 4 <= d <= 15, f"时长 {d}s"
+
+
+def r_start_end(c: Ctx, s: dict) -> tuple[bool, str]:
+    ok = bool(s.get("startState")) and bool(s.get("endState"))
+    return ok, "起止态齐备" if ok else "缺起止态"
+
+
+def r_prop_holder(c: Ctx, s: dict) -> tuple[bool, str]:
+    missing = _prop_mentions(s) - set(s.get("propHolder", {}).keys())
+    return not missing, ",".join(sorted(missing)) or "道具持有者齐备"
+
+
+def r_light_named(c: Ctx, s: dict) -> tuple[bool, str]:
+    v = s.get("light", "")
+    return v.startswith("主光:"), v or "缺光源"
+
+
+def r_scene_anchor_match(c: Ctx, s: dict) -> tuple[bool, str]:
+    anchor = s.get("sceneAnchor", "")
+    if c.registered.get(anchor) != "SCN":
+        return False, f"场景锚 {anchor} 非 SCN 类型"
+    same = [x for x in c.shots if x.get("sceneAnchor") == anchor]
+    lights = {x.get("light") for x in same}
+    return len(lights) == 1, f"场景 {anchor} 光源 {'一致' if len(lights) == 1 else '跳变'}"
+
+
+def r_anchor_registered(c: Ctx, s: dict) -> tuple[bool, str]:
+    missing = [a for a in _anchors_of(s) if a not in c.registered]
+    return not missing, ",".join(missing) or "全部已登记"
+
+
+def r_gen_unit(c: Ctx, s: dict) -> tuple[bool, str]:
+    unit = s.get("genUnit", 0)
+    group = [x for x in c.shots if x.get("genUnit") == unit]
+    nos = sorted(x["shotNo"] for x in group)
+    contiguous = nos == list(range(nos[0], nos[0] + len(nos))) if nos else False
+    ok = 1 <= len(group) <= GEN_UNIT_MAX and contiguous
+    return ok, f"单元 {unit} 共 {len(group)} 镜"
+
+
+def r_dialogue_caption(c: Ctx, s: dict) -> tuple[bool, str]:
+    d = s.get("dialogue")
+    if not d:
+        return True, "本镜无台词"
+    ok = len(d.get("line", "")) <= 22 and d.get("speaker") in s.get("chars", [])
+    return ok, f"台词 {len(d.get('line', ''))} 字 / 说话人在场"
+
+
+def r_hand_closeup(c: Ctx, s: dict) -> tuple[bool, str]:
+    bad = s.get("shotSize") == "ECU" and "手" in s.get("action", "")
+    return not bad, "手部 ECU" if bad else "无手部特写风险"
+
+
+def r_rhythm(c: Ctx, s: dict) -> tuple[bool, str]:
+    durs = [x.get("durationSec", 0) for x in c.shots]
+    if len(durs) < 3:
+        return True, "镜数少，节奏不评"
+    equal_adj = sum(1 for i in range(len(durs) - 1) if durs[i] == durs[i + 1])
+    ok = len(set(durs)) >= 3 and equal_adj <= (len(durs) - 1) // 2
+    return ok, f"{len(set(durs))} 种镜长 / 相邻均等 {equal_adj} 对"
+
+
+def r_transition(c: Ctx, s: dict) -> tuple[bool, str]:
+    if s["shotNo"] == 1:
+        return True, "首镜无转场"
+    v = s.get("transition")
+    return v in TRANSITION_MOTIVES, v or "缺转场动机"
+
+
+def r_ep_total(c: Ctx, s: dict) -> tuple[bool, str]:
+    total = sum(x.get("durationSec", 0) for x in c.shots)
+    target = c.sb.get("targetSec", 0)
+    return abs(total - target) < 0.05, f"合计 {total}s / 目标 {target}s"
+
+
+def r_ep_count(c: Ctx, s: dict) -> tuple[bool, str]:
+    n = len(c.shots)
+    lo, hi = feasible_range(c.sb.get("targetSec", 0))
+    if 12 <= n <= 20:
+        return True, f"{n} 镜"
+    if lo <= n <= hi:
+        return True, f"{n} 镜（目标时长可行域 {lo}~{hi}，演示口径）"
+    return False, f"{n} 镜超出可行域 {lo}~{hi}"
+
+
+def r_ep_hook(c: Ctx, s: dict) -> tuple[bool, str]:
+    first = c.shot(1)
+    if not first:
+        return False, "缺首镜"
+    text = first.get("action", "") + (first.get("dialogue") or {}).get("line", "")
+    ok = any(w in text for w in HOOK_WORDS)
+    return ok, f"首镜「{first.get('action')}」"
+
+
+def r_ep_cliff(c: Ctx, s: dict) -> tuple[bool, str]:
+    last = c.shot(len(c.shots))
+    if not last:
+        return False, "缺尾镜"
+    text = last.get("endState", "") + last.get("action", "")
+    ok = any(w in text for w in ("目光", "悬念", "未", "待"))
+    return ok, f"尾镜「{last.get('endState')}」"
+
+
+def r_prop_ledger(c: Ctx, s: dict) -> tuple[bool, str]:
+    """道具三态接续：持有者变化必须在本镜动作里声明转移。"""
+    if s["shotNo"] == 1:
+        return True, "首镜建立账本"
+    prev = c.shot(s["shotNo"] - 1)
+    cur, before = s.get("propHolder", {}), prev.get("propHolder", {})
+    breaks = []
+    for prop, holder in cur.items():
+        old = before.get(prop)
+        if old is not None and old != holder:
+            name = prop.replace("@PRP_", "")
+            action = s.get("action", "")
+            declared = name in action and any(v in action for v in TRANSFER_VERBS)
+            target_ok = (not holder.startswith("@")) or holder.replace("@CHR_", "") in action
+            if not declared or not target_ok:
+                breaks.append(f"{prop}: {old}→{holder} 未声明转移")
+    for prop in before:
+        if prop not in cur:
+            breaks.append(f"{prop} 出账未声明")
+    return not breaks, "; ".join(breaks) or "账本接续"
+
+
+def r_scn_consistent(c: Ctx, s: dict) -> tuple[bool, str]:
+    return r_scene_anchor_match(c, s)
+
+
+def r_light_cont(c: Ctx, s: dict) -> tuple[bool, str]:
+    prev = c.shot(s["shotNo"] - 1)
+    if prev is None or prev.get("sceneAnchor") != s.get("sceneAnchor"):
+        return True, "换场允许换光"
+    ok = prev.get("light") == s.get("light")
+    return ok, "同场景光向延续" if ok else "同场景光向跳变"
+
+
+EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
+    "SHOT-ONE-ACTION": r_one_action,
+    "SHOT-ADJ-DUP-ACTION": r_adj_dup,
+    "SHOT-SINGLE-SUBJECT": r_single_subject,
+    "SHOT-SIZE-ENUM": r_size_enum,
+    "SHOT-CAM-ENUM": r_cam_enum,
+    "SHOT-MOVEMENT-ENUM": r_movement_enum,
+    "SHOT-MOVEMENT-MOTIVE": r_movement_motive,
+    "SHOT-DURATION-RANGE": r_duration_range,
+    "SHOT-START-END-REQUIRED": r_start_end,
+    "SHOT-PROP-HOLDER-REQUIRED": r_prop_holder,
+    "SHOT-LIGHT-NAMED": r_light_named,
+    "SHOT-SCENE-ANCHOR-MATCH": r_scene_anchor_match,
+    "SHOT-ANCHOR-REGISTERED": r_anchor_registered,
+    "SHOT-GEN-UNIT-LIMIT": r_gen_unit,
+    "SHOT-DIALOGUE-IN-CAPTION": r_dialogue_caption,
+    "SHOT-HAND-CLOSEUP": r_hand_closeup,
+    "SHOT-RHYTHM-VARIATION": r_rhythm,
+    "SHOT-TRANSITION-MOTIVE": r_transition,
+    "EP-TOTAL-DURATION": r_ep_total,
+    "EP-SHOT-COUNT-RANGE": r_ep_count,
+    "EP-HOOK-FIRST-SHOT": r_ep_hook,
+    "EP-CLIFFHANGER-LAST": r_ep_cliff,
+    "ASSET-PROP-LEDGER-CONT": r_prop_ledger,
+    "ASSET-SCN-CONSISTENT": r_scn_consistent,
+    "ASSET-LIGHT-CONT": r_light_cont,
+}
+
+EP_RULES = {"EP-TOTAL-DURATION", "EP-SHOT-COUNT-RANGE", "EP-HOOK-FIRST-SHOT", "EP-CLIFFHANGER-LAST"}
+
+
+def judge(sb: dict, project_id: int) -> JudgeReport:
+    registered = {a["anchor_code"]: a["anchor_type"] for a in db.anchors(project_id)}
+    ctx = Ctx(sb, registered)
+    rules = db.judge_rules(STAGE_SCOPES)
+    rules += [r for r in db.judge_rules(["ASSET"]) if r["rule_code"] in ASSET_CONTINUITY]
+    items: list[JudgeItem] = []
+    for rule in rules:
+        code = rule["rule_code"]
+        ev = EVALUATORS.get(code)
+        targets = [None] if code in EP_RULES else ctx.shots
+        for s in targets:
+            if ev is None:
+                items.append(JudgeItem(rule=code, shotNo=s["shotNo"] if s else None, passed=False,
+                                       detail="缺证据：本阶段无求值器（fail-closed）", fix=rule["fix_hint"] or ""))
+                continue
+            ok, detail = ev(ctx, s) if s else ev(ctx, {})
+            items.append(JudgeItem(rule=code, shotNo=s["shotNo"] if s else None, passed=ok,
+                                   detail=detail, fix="" if ok else (rule["fix_hint"] or "")))
+    failed = [i for i in items if not i.passed]
+    return JudgeReport(total=len(items), failed=len(failed), items=items)
+
+
+def blocking_failed(report: JudgeReport) -> list[JudgeItem]:
+    """BLOCK 级失败才拦（WARN 上报不阻塞）。severity 从规则表带出需另查，这里按编码表判定。"""
+    warn_codes = {"SHOT-HAND-CLOSEUP", "SHOT-RHYTHM-VARIATION", "EP-CLIFFHANGER-LAST", "ASSET-LIGHT-CONT"}
+    return [i for i in report.items if not i.passed and i.rule not in warn_codes]

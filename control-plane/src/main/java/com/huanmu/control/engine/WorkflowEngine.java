@@ -144,6 +144,7 @@ public class WorkflowEngine {
                 log.info("重复回执丢弃 task={} fp={}", taskId, fp.substring(0, 8));
                 return;
             }
+            persistContent(runId, result);   // R3：storyboard/shot_spec/judge_result 落库（判据证据不论成败都存）
             if (type == EventType.SUCCEED) {
                 for (JsonNode art : result.path("artifacts")) {
                     String refUri = art.path("refUri").asText();
@@ -221,6 +222,147 @@ public class WorkflowEngine {
             out.put("state", after.get("state"));
             out.put("revisionNo", after.get("revision_no"));
             out.put("eventSeq", seq);
+            return out;
+        }
+    }
+
+    // ---------- R3：分镜内容落库 + 定向修订 ----------
+
+    private void persistContent(long runId, JsonNode result) {
+        for (JsonNode art : result.path("artifacts")) {
+            if (!"storyboard".equals(art.path("artifactType").asText())) continue;
+            JsonNode c = art.path("content");
+            int ep = c.path("episodeNo").asInt(1);
+            jdbc.update("INSERT INTO storyboard (run_id, episode_no, target_sec, shot_count, status) VALUES (?,?,?,?, 'DRAFT') " +
+                "ON CONFLICT(run_id, episode_no) DO UPDATE SET target_sec=excluded.target_sec, shot_count=excluded.shot_count, update_time=CURRENT_TIMESTAMP",
+                runId, ep, c.path("targetSec").asDouble(), c.path("shotCount").asInt());
+            long sbId = jdbc.queryForObject("SELECT id FROM storyboard WHERE run_id=? AND episode_no=?", Long.class, runId, ep);
+            jdbc.update("DELETE FROM shot_spec WHERE storyboard_id=?", sbId);
+            for (JsonNode s : c.path("shots")) {
+                jdbc.update("INSERT INTO shot_spec (storyboard_id, shot_no, shot_size, camera, movement, duration_sec, spec_json, gen_unit) VALUES (?,?,?,?,?,?,?,?)",
+                    sbId, s.path("shotNo").asInt(), s.path("shotSize").asText(), s.path("camera").asText(),
+                    s.path("movement").asText(), s.path("durationSec").asDouble(), s.toString(), s.path("genUnit").asInt(1));
+            }
+        }
+        JsonNode report = result.path("judgeReport");
+        if (report.has("items") && report.path("items").size() > 0) {
+            List<Long> sbIds = jdbc.queryForList("SELECT id FROM storyboard WHERE run_id=? ORDER BY id DESC LIMIT 1", Long.class, runId);
+            if (sbIds.isEmpty()) return;
+            long sbId = sbIds.get(0);
+            jdbc.update("DELETE FROM judge_result WHERE storyboard_id=?", sbId);   // 每轮重判替换批次（事件日志仍只追加）
+            boolean blockFail = false;
+            for (JsonNode i : report.path("items")) {
+                String code = i.path("rule").asText();
+                List<Map<String, Object>> rules = jdbc.queryForList("SELECT id, severity FROM judge_rule WHERE rule_code=?", code);
+                if (rules.isEmpty()) continue;
+                long ruleId = ((Number) rules.get(0).get("id")).longValue();
+                String severity = (String) rules.get(0).get("severity");
+                Integer shotNo = i.hasNonNull("shotNo") ? i.path("shotNo").asInt() : null;
+                Long shotId = null;
+                if (shotNo != null) {
+                    List<Long> ids = jdbc.queryForList("SELECT id FROM shot_spec WHERE storyboard_id=? AND shot_no=?", Long.class, sbId, shotNo);
+                    shotId = ids.isEmpty() ? null : ids.get(0);
+                }
+                String detail = i.path("detail").asText() + (i.path("fix").asText("").isEmpty() ? "" : " ｜改法: " + i.path("fix").asText());
+                jdbc.update("INSERT INTO judge_result (storyboard_id, shot_id, rule_id, passed, detail) VALUES (?,?,?,?,?)",
+                    sbId, shotId, ruleId, i.path("passed").asBoolean() ? 1 : 0, detail);
+                if (!i.path("passed").asBoolean() && "BLOCK".equals(severity)) blockFail = true;
+            }
+            jdbc.update("UPDATE storyboard SET status=?, update_time=CURRENT_TIMESTAMP WHERE id=?", blockFail ? "CHECKING" : "PASSED", sbId);
+        }
+    }
+
+    public Map<String, Object> reviseStoryboard(long storyboardId, List<Integer> shotNos, String humanComment) {
+        synchronized (driveLock) {
+            Map<String, Object> sb = jdbc.queryForMap("SELECT * FROM storyboard WHERE id=? AND is_deleted=0", storyboardId);
+            long runId = ((Number) sb.get("run_id")).longValue();
+            int rev = ((Number) sb.get("revision_no")).intValue();
+            String runNo = jdbc.queryForObject("SELECT run_no FROM wf_run WHERE id=?", String.class, runId);
+            Map<String, Object> step = stepByKey(runId, "board.compile");
+            long stepId = ((Number) step.get("id")).longValue();
+
+            if (rev >= StateMachine.MAX_REVISION) {
+                jdbc.update("UPDATE storyboard SET status='ESCALATED', update_time=CURRENT_TIMESTAMP WHERE id=?", storyboardId);
+                Map<String, Object> jstep = stepByKey(runId, "board.judge");
+                long jid = ((Number) jstep.get("id")).longValue();
+                StepState jstate = StepState.valueOf((String) jstep.get("state"));
+                if (StateMachine.canTransition(jstate, EventType.REVISION_CAP)) {
+                    tx.executeWithoutResult(s -> {
+                        events.append(runId, jid, EventType.REVISION_CAP, "revise-cap-" + storyboardId, null);
+                        advance(jid, jstate, EventType.REVISION_CAP, false);
+                    });
+                    finalizeRunStatus(runId);
+                }
+                return Map.of("revisionNo", rev, "rewritten", List.of(), "status", "ESCALATED");
+            }
+
+            List<Integer> targets = shotNos;
+            if (targets == null || targets.isEmpty()) {
+                targets = jdbc.queryForList(
+                    "SELECT ss.shot_no FROM judge_result jr JOIN judge_rule r ON r.id=jr.rule_id JOIN shot_spec ss ON ss.id=jr.shot_id " +
+                    "WHERE jr.storyboard_id=? AND jr.passed=0 AND r.severity='BLOCK' ORDER BY ss.shot_no", Integer.class, storyboardId);
+            }
+            String sbRef = jdbc.queryForObject(
+                "SELECT ref_uri FROM artifact_version WHERE run_id=? AND artifact_type='storyboard' ORDER BY id DESC LIMIT 1", String.class, runId);
+            long projectId = jdbc.queryForObject("SELECT project_id FROM wf_run WHERE id=?", Long.class, runId);
+            int newRev = rev + 1;
+            String key = IdempotencyKeys.derive(runNo, "board.compile", newRev, upstreamFp(runId, "board.compile"));
+            String taskId = IdempotencyKeys.taskId(key);
+
+            Map<String, Object> jstep0 = stepByKey(runId, "board.judge");
+            long judgeStepId = ((Number) jstep0.get("id")).longValue();
+            tx.executeWithoutResult(s -> {
+                jdbc.update("UPDATE storyboard SET revision_no=?, update_time=CURRENT_TIMESTAMP WHERE id=?", newRev, storyboardId);
+                jdbc.update("UPDATE wf_step SET revision_no=?, idempotency_key=?, update_time=CURRENT_TIMESTAMP WHERE id=?", newRev, key, stepId);
+                // 事件重开 compile 与 judge（SUCCEEDED/ESCALATED + RETRY → READY）
+                events.append(runId, stepId, EventType.RETRY, "revise-" + storyboardId + "-" + newRev, null);
+                advance(stepId, StepState.valueOf((String) step.get("state")), EventType.RETRY, false);
+                events.append(runId, judgeStepId, EventType.RETRY, "revise-judge-" + storyboardId + "-" + newRev, null);
+                advance(judgeStepId, StepState.valueOf((String) jstep0.get("state")), EventType.RETRY, false);
+                events.append(runId, stepId, EventType.DISPATCH, taskId, null);
+                advance(stepId, StepState.READY, EventType.DISPATCH, false);
+            });
+
+            ObjectNode env = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+            env.put("schemaVersion", "1.0");
+            env.put("taskId", taskId);
+            env.put("idempotencyKey", key);
+            env.put("taskType", "storyboard.revise");
+            env.put("runNo", runNo);
+            env.put("stepKey", "board.compile");
+            env.put("revisionNo", newRev);
+            env.putArray("upstreamRefs").add(sbRef);
+            env.putObject("budget").put("creditLimit", 0).put("creditLeft", 0);
+            ObjectNode payload = env.putObject("payload");
+            payload.put("projectId", projectId);
+            payload.put("storyboardRef", sbRef);
+            payload.put("humanComment", humanComment == null ? "" : humanComment);
+            ArrayNode arr = payload.putArray("shotNos");
+            targets.forEach(arr::add);
+
+            JsonNode result;
+            try {
+                result = agent.execute(env);
+            } catch (RuntimeException e) {
+                tx.executeWithoutResult(s -> {
+                    events.append(runId, stepId, EventType.FAIL, taskId, IdempotencyKeys.sha256Hex(String.valueOf(e.getMessage())));
+                    advance(stepId, StepState.RUNNING, EventType.FAIL, false);
+                });
+                setRunStatus(runId, "FAILED");
+                throw e;
+            }
+            ingest(runId, stepId, taskId, false, result);
+            drive(runNo);   // 重判 board.judge
+
+            Map<String, Object> after = jdbc.queryForMap("SELECT * FROM storyboard WHERE id=?", storyboardId);
+            List<Integer> failed = jdbc.queryForList(
+                "SELECT DISTINCT ss.shot_no FROM judge_result jr JOIN judge_rule r ON r.id=jr.rule_id JOIN shot_spec ss ON ss.id=jr.shot_id " +
+                "WHERE jr.storyboard_id=? AND jr.passed=0 AND r.severity='BLOCK' ORDER BY ss.shot_no", Integer.class, storyboardId);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("revisionNo", after.get("revision_no"));
+            out.put("rewritten", targets);
+            out.put("judge", Map.of("failed", failed.size(), "failedShots", failed));
+            out.put("status", after.get("status"));
             return out;
         }
     }

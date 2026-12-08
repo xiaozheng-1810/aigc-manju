@@ -51,7 +51,7 @@ def test_compile_3shots_total_equals_target(monkeypatch):
     assert all(4 <= s["durationSec"] <= 15 for s in sb["shots"])
 
 
-ANCHORS = [{"anchor_code": a} for a in
+ANCHORS = [{"anchor_code": a, "anchor_type": a.split("_")[0][1:]} for a in
            ["@CHR_沈青梧", "@CHR_赵衡", "@CHR_长老", "@SCN_山门", "@SCN_大殿", "@PRP_玄铁令", "@PRP_断剑", "@PRP_佩剑"]]
 
 

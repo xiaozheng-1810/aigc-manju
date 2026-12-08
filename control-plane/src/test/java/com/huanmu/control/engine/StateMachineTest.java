@@ -23,6 +23,8 @@ class StateMachineTest {
         assertEquals(StepState.READY, StateMachine.next(StepState.WAITING_GATE, EventType.GATE_REVISE));
         assertEquals(StepState.ESCALATED, StateMachine.next(StepState.WAITING_GATE, EventType.REVISION_CAP));
         assertEquals(StepState.READY, StateMachine.next(StepState.FAILED, EventType.RETRY));
+        assertEquals(StepState.READY, StateMachine.next(StepState.SUCCEEDED, EventType.RETRY));   // R3 人工修订重开
+        assertEquals(StepState.READY, StateMachine.next(StepState.ESCALATED, EventType.RETRY));
     }
 
     @Test
