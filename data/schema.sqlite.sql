@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS wf_run (
   status        TEXT    NOT NULL DEFAULT 'PENDING',
   budget_credit INTEGER NOT NULL DEFAULT 0,
   spent_credit  INTEGER NOT NULL DEFAULT 0,
+  input_json    TEXT,
   is_deleted    INTEGER NOT NULL DEFAULT 0,
   create_time   TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time   TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP

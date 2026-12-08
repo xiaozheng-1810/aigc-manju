@@ -67,6 +67,12 @@ def main() -> int:
         """)
         print("OK  迁移 wf_event：CHECK 枚举补齐 FAIL")
 
+    # 迁移：R5 wf_run 增加 input_json（bestOf2Shots 等运行输入）
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(wf_run)")]
+    if "input_json" not in cols:
+        conn.execute("ALTER TABLE wf_run ADD COLUMN input_json TEXT")
+        print("OK  迁移 wf_run：增加 input_json")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:

@@ -1,0 +1,58 @@
+"""网关公共工具：FFmpeg / 账本 / 价表 / 目录（app 与 providers 共用，避免循环导入）。"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+from pathlib import Path
+
+from fastapi import HTTPException
+
+ROOT = Path(__file__).resolve().parents[2]
+FFMPEG = os.environ.get("HUANMU_FFMPEG", r"D:\dev\software\FFmpeg\ffmpeg.exe")
+FFPROBE = os.environ.get("HUANMU_FFPROBE", r"D:\dev\software\FFmpeg\ffprobe.exe")
+FONT = "C\\\\:/Windows/Fonts/msyh.ttc"   # 滤镜选项层需双反斜杠转义盘符冒号（6.1.1 实测）
+DB = ROOT / "data" / "manju.db"
+W, H, FPS = 640, 360, 24
+
+
+def run_dir(run_no: str) -> Path:
+    d = ROOT / "data" / "runs" / run_no / "media"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def price(channel: str, provider: str = None) -> float:
+    prov = provider or {"IMAGE": "mock-image", "VIDEO": "mock-video",
+                        "AUDIO": "mock-audio", "EDIT": "mock-edit"}[channel]
+    with sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True) as c:
+        row = c.execute(
+            "SELECT credit_per_unit FROM price_table WHERE provider=? AND channel=? AND is_deleted=0 ORDER BY effective_from DESC LIMIT 1",
+            (prov, channel)).fetchone()
+    if row is None:
+        raise HTTPException(400, f"价表缺失: {prov}/{channel}")
+    return float(row[0])
+
+
+def ffmpeg(args: list[str], cwd: Path) -> None:
+    p = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *args],
+                       cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    if p.returncode != 0:
+        raise HTTPException(500, f"ffmpeg 失败: {p.stderr[-400:]}")
+
+
+def ledger(d: Path) -> dict:
+    f = d / "tasks.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+
+
+def save_ledger(d: Path, data: dict) -> None:
+    (d / "tasks.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def drawtext(textfile: str, **kw) -> str:
+    opts = {"fontfile": FONT, "textfile": textfile, "fontcolor": "white"}
+    opts.update(kw)
+    return "drawtext=" + ":".join(f"{k}={v}" for k, v in opts.items())

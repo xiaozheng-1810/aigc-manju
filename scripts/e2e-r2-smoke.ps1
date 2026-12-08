@@ -51,13 +51,13 @@ Check "成片时长≈24s (实际 $dur)" ([math]::Abs([double]$dur - 24) -lt 1.0
 $size = (Get-Item $film).Length
 Check "成片非空 ($size bytes)" ($size -gt 10000)
 
-# 7. 账本闭环：3 镜 × (12 图 + 19 视频) = 93
+# 7. 账本闭环：3 镜 × (12 图 + 19 视频) + 2 句音频 × 2 = 97（R5 起 AUDIO 入账）
 $rec = Invoke-RestMethod "$base/api/runs/$($r4.runNo)/reconcile"
-Check '对账 est=93' ($rec.data.estTotal -eq 93)
-Check '对账 actual=93' ($rec.data.actualTotal -eq 93)
+Check '对账 est=97' ($rec.data.estTotal -eq 97)
+Check '对账 actual=97' ($rec.data.actualTotal -eq 97)
 Check '对账 diff=0' ($rec.data.diff -eq 0)
 $tl = Invoke-RestMethod "$base/api/runs/$($r4.runNo)/timeline"
-Check 'spentCredit=93' ($tl.data.spentCredit -eq 93)
+Check 'spentCredit=97' ($tl.data.spentCredit -eq 97)
 
 # 8. 预算刹车：budgetCredit=10 跑 MEDIA（样片需 31）-> BRAKED
 $r5 = (Post '/api/runs' @{ projectId = $pid2; stage = 'MEDIA'; budgetCredit = 10 }).data

@@ -62,20 +62,38 @@ public class MediaService {
     private JsonNode estimate(String runNo, long runId, String taskId) {
         Map<String, Object> sb = latestStoryboard(runId);
         JsonNode shots = shotsOf(sb);
+        List<Integer> bestOf2 = bestOf2Of(runId);
+        int dialogueCount = 0;
+        for (JsonNode s : shots) if (hasLine(s)) dialogueCount++;
         ObjectNode req = NF.objectNode();
         req.put("shotCount", shots.size());
-        req.putArray("bestOf2Shots");
+        ArrayNode b2 = req.putArray("bestOf2Shots");
+        bestOf2.forEach(b2::add);
+        req.put("dialogueCount", dialogueCount);
         JsonNode est = gateway.post("/media/estimate", req);
         ObjectNode content = NF.objectNode();
         content.put("storyboardRef", (String) sb.get("ref_uri"));
         content.set("estCredit", est.get("estCredit"));
         content.set("breakdown", est.get("breakdown"));
+        // R5-7 余额校验：available = limit - reserved - actual
+        Map<String, Object> bt = jdbc.queryForMap("SELECT limit_credit, reserved_credit, actual_credit FROM budget_token WHERE run_id=?", runId);
+        int limit = ((Number) bt.get("limit_credit")).intValue();
+        int reserved = ((Number) bt.get("reserved_credit")).intValue();
+        int actual = ((Number) bt.get("actual_credit")).intValue();
+        int available = limit - reserved - actual;
+        ObjectNode balance = content.putObject("balance");
+        balance.put("limit", limit);
+        balance.put("reserved", reserved);
+        balance.put("actual", actual);
+        balance.put("available", available);
+        balance.put("affordable", est.path("estCredit").asInt() <= available);
         return okWith(taskId, "media_estimate", runNo, "media.estimate", content);
     }
 
     private JsonNode submit(String runNo, long runId, String taskId, boolean sample) {
         Map<String, Object> sb = latestStoryboard(runId);
         JsonNode allShots = shotsOf(sb);
+        List<Integer> bestOf2 = bestOf2Of(runId);
         List<JsonNode> shots = new ArrayList<>();
         for (JsonNode s : allShots) {
             if (sample && s.path("shotNo").asInt() != 1) continue;
@@ -89,8 +107,41 @@ public class MediaService {
             sample ? "media.sample" : "media.full", NF.objectNode().put("note", "无可提交镜头（账本已完成）"));
 
         String sbFp = (String) sb.get("content_fp");
-        int imgPrice = unitPrice("IMAGE"), vidPrice = unitPrice("VIDEO");
-        int need = shots.size() * (imgPrice + vidPrice);
+        // R5：门修订号入幂等键——样片 REVISE 后重投新键重烧样片，FULL 未放行不烧
+        String stepKey = sample ? "media.sample" : "media.full";
+        int stepRev = jdbc.queryForObject("SELECT revision_no FROM wf_step WHERE run_id=? AND step_key=?",
+            Integer.class, runId, stepKey);
+        int imgPrice = unitPrice("IMAGE"), vidPrice = unitPrice("VIDEO"), audPrice = unitPrice("AUDIO");
+        // R5：提交前查账到槽位级——全槽已成功的镜整镜跳过；部分完成的镜只预占/记未完成的槽（重复提交不二次扣费）
+        Map<Integer, List<String>> slotsOf = new LinkedHashMap<>();
+        Map<String, String> keyOf = new LinkedHashMap<>();
+        java.util.Set<String> doneKeys = new java.util.HashSet<>();
+        List<JsonNode> pending = new ArrayList<>();
+        int need = 0;
+        for (JsonNode s : shots) {
+            int no = s.path("shotNo").asInt();
+            List<String> slots = new ArrayList<>();
+            if (bestOf2.contains(no)) { slots.add(no + ":IMAGE:0"); slots.add(no + ":IMAGE:1"); }
+            else slots.add(no + ":IMAGE");
+            slots.add(no + ":VIDEO");
+            if (hasLine(s)) slots.add(no + ":AUDIO");
+            slotsOf.put(no, slots);
+            boolean anyNew = false;
+            for (String slot : slots) {
+                String channel = slot.split(":")[1];
+                String key = IdempotencyKeys.derive(runNo, "media." + slot, stepRev, sbFp);
+                keyOf.put(slot, key);
+                Integer done = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM gen_task WHERE idempotency_key=? AND status='SUCCEEDED'", Integer.class, key);
+                if (done != null && done > 0) { doneKeys.add(key); continue; }
+                anyNew = true;
+                need += channel.equals("IMAGE") ? imgPrice : channel.equals("VIDEO") ? vidPrice : audPrice;
+            }
+            if (anyNew) pending.add(s);
+        }
+        shots = pending;
+        if (shots.isEmpty()) return okWith(taskId, "media_" + (sample ? "sample" : "full"), runNo,
+            sample ? "media.sample" : "media.full", NF.objectNode().put("note", "无可提交镜头（账本已完成）"));
 
         // 预占（乐观锁 + 硬刹车）
         boolean reserved = reserve(runId, need);
@@ -99,20 +150,21 @@ public class MediaService {
             return failed(taskId, "BUDGET_BRAKE", "预算不足，硬刹车：need=" + need);
         }
 
-        // 账本 + 幂等键（提交前查账）
+        // 账本 + 幂等键（提交前查账；R5：IMAGE 候选槽 / AUDIO / best-of-2 两笔）
         ObjectNode keys = NF.objectNode();
+        List<String> allKeys = new ArrayList<>();
         for (JsonNode s : shots) {
             int no = s.path("shotNo").asInt();
-            for (String ch : new String[]{"IMAGE", "VIDEO"}) {
-                String key = IdempotencyKeys.derive(runNo, "media." + ch + "." + no, 0, sbFp);
-                keys.put(no + ":" + ch, key);
-                Integer done = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM gen_task WHERE idempotency_key=? AND status='SUCCEEDED'", Integer.class, key);
-                if (done != null && done > 0) continue;   // 已提交成功：不重复扣费
+            for (String slot : slotsOf.get(no)) {
+                String channel = slot.split(":")[1];
+                String key = keyOf.get(slot);
+                keys.put(slot, key);
+                allKeys.add(key);
+                if (doneKeys.contains(key)) continue;   // 已提交成功：不重复扣费
                 jdbc.update("INSERT INTO gen_task (run_id, shot_no, channel, provider, idempotency_key, est_credit, status) " +
                     "VALUES (?,?,?,?,?,?, 'PENDING') ON CONFLICT(idempotency_key) DO NOTHING",
-                    runId, no, ch, ch.equals("IMAGE") ? "mock-image" : "mock-video", key,
-                    ch.equals("IMAGE") ? imgPrice : vidPrice);
+                    runId, no, channel, "mock-" + channel.toLowerCase(), key,
+                    channel.equals("IMAGE") ? imgPrice : channel.equals("VIDEO") ? vidPrice : audPrice);
             }
         }
 
@@ -126,6 +178,7 @@ public class MediaService {
             o.put("durationSec", s.path("durationSec").asDouble());
             o.put("sceneLabel", s.path("sceneAnchor").asText().replace("@SCN_", ""));
             o.put("charsLabel", String.join(" / ", charsOf(s)));
+            o.put("bestOf2", bestOf2.contains(s.path("shotNo").asInt()));
             if (s.path("chars").size() > 0) o.put("faceKey", s.path("chars").get(0).asText());
             if (s.has("dialogue")) o.set("dialogue", s.get("dialogue"));
         }
@@ -139,18 +192,25 @@ public class MediaService {
             throw e;
         }
 
-        // 实扣回填 + 释放预占
+        // R5：提交-查询-回填（指数退避轮询；悬挂超时交对账兜底）
+        Map<String, JsonNode> done;
+        try {
+            done = awaitTasks(runNo, allKeys);
+        } catch (RuntimeException e) {
+            release(runId, need);
+            throw e;
+        }
         int actualTotal = 0;
         ArrayNode tasks = NF.arrayNode();
-        for (JsonNode t : resp.path("tasks")) {
-            int no = t.path("shotNo").asInt();
-            String ch = t.path("channel").asText();
+        for (String key : allKeys) {
+            JsonNode t = done.get(key);
+            if (t == null) continue;
+            tasks.add(t);
+            if (doneKeys.contains(key)) continue;   // 历史已完成槽：不重复回填/累加实扣
             int actual = t.path("actualCredit").asInt();
-            String key = keys.path(no + ":" + ch).asText();
             jdbc.update("UPDATE gen_task SET submit_id=?, status='SUCCEEDED', actual_credit=?, update_time=CURRENT_TIMESTAMP WHERE idempotency_key=?",
                 t.path("submitId").asText(), actual, key);
             actualTotal += actual;
-            tasks.add(t);
         }
         settle(runId, need, actualTotal);
 
@@ -159,7 +219,82 @@ public class MediaService {
         content.put("reserved", need);
         content.put("actual", actualTotal);
         content.put("mode", sample ? "SAMPLE" : "FULL");
+        content.set("bestOf2Shots", NF.arrayNode().addAll(bestOf2.stream().map(NF::numberNode).toList()));
         return okWith(taskId, "media_" + (sample ? "sample" : "full"), runNo, sample ? "media.sample" : "media.full", content);
+    }
+
+    /** R5-5：指数退避轮询网关任务账本；全 SUCCEEDED 才返回；FAILED 即抛；超时抛悬挂（对账兜底）。 */
+    private Map<String, JsonNode> awaitTasks(String runNo, List<String> keys) {
+        ObjectNode req = NF.objectNode();
+        req.put("runNo", runNo);
+        ArrayNode ka = req.putArray("keys");
+        keys.forEach(ka::add);
+        long deadline = System.currentTimeMillis() + 120_000;
+        long wait = 200;
+        while (true) {
+            JsonNode resp = gateway.post("/media/query", req);
+            Map<String, JsonNode> done = new LinkedHashMap<>();
+            boolean all = true;
+            String err = null;
+            for (JsonNode t : resp.path("tasks")) {
+                String st = t.path("status").asText();
+                if ("SUCCEEDED".equals(st)) done.put(t.path("key").asText(), t);
+                else if ("FAILED".equals(st)) err = t.path("error").asText();
+                else all = false;
+            }
+            if (err != null) throw new IllegalStateException("供应商任务失败: " + err);
+            if (all && done.size() == keys.size()) return done;
+            if (System.currentTimeMillis() > deadline) {
+                throw new IllegalStateException("悬挂任务轮询超时（gen_task 留 RUNNING，对账兜底回填）: " + runNo);
+            }
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("轮询被中断", e);
+            }
+            wait = Math.min(wait * 2, 2000);
+        }
+    }
+
+    private boolean hasLine(JsonNode shot) {
+        return shot.has("dialogue") && !shot.path("dialogue").path("line").asText("").isEmpty();
+    }
+
+    private List<Integer> bestOf2Of(long runId) {
+        String input = jdbc.queryForObject("SELECT input_json FROM wf_run WHERE id=?", String.class, runId);
+        List<Integer> out = new ArrayList<>();
+        if (input == null || input.isBlank()) return out;
+        try {
+            new com.fasterxml.jackson.databind.ObjectMapper().readTree(input).path("bestOf2Shots")
+                .forEach(n -> out.add(n.asInt()));
+        } catch (Exception e) {
+            log.warn("input_json 解析失败: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** R5-7：公共预估入口（价表 + 余额校验）。 */
+    public JsonNode estimatePublic(String runNo) {
+        long runId = runIdOf(runNo);
+        return estimate(runNo, runId, "manual-estimate-" + runNo).path("artifacts").get(0).path("content");
+    }
+
+    /** R5-7：公共提交入口（幂等账本保护，重复调用不二次扣费）。 */
+    public JsonNode submitPublic(String runNo, String mode) {
+        long runId = runIdOf(runNo);
+        String stage = jdbc.queryForObject("SELECT stage FROM wf_run WHERE id=?", String.class, runId);
+        if (!"MEDIA".equals(stage)) throw new IllegalStateException("仅 MEDIA 运行可提交媒体: " + stage);
+        boolean sample = "SAMPLE".equals(mode);
+        JsonNode env = submit(runNo, runId, "manual-" + (sample ? "sample-" : "full-") + runNo, sample);
+        if ("failed".equals(env.path("status").asText())) {
+            throw new IllegalStateException(env.path("error").path("message").asText());
+        }
+        return env.path("artifacts").get(0).path("content");
+    }
+
+    private long runIdOf(String runNo) {
+        return jdbc.queryForObject("SELECT id FROM wf_run WHERE run_no=?", Long.class, runNo);
     }
 
     private JsonNode identity(String runNo, long runId, String taskId) {
@@ -253,9 +388,14 @@ public class MediaService {
 
     private JsonNode edit(String runNo, long runId, String taskId) {
         Map<String, Object> sb = latestStoryboard(runId);
+        String sbFp = (String) sb.get("content_fp");
+        String editKey = IdempotencyKeys.derive(runNo, "media.EDIT", 0, sbFp);
+        jdbc.update("INSERT INTO gen_task (run_id, shot_no, channel, provider, idempotency_key, est_credit, status) " +
+            "VALUES (?,0,'EDIT','mock-edit',?,0,'PENDING') ON CONFLICT(idempotency_key) DO NOTHING", runId, editKey);
         ObjectNode req = NF.objectNode();
         req.put("runNo", runNo);
         req.put("aigcLabel", "AI生成");
+        req.put("key", editKey);
         ArrayNode arr = req.putArray("shots");
         for (JsonNode s : shotsOf(sb)) {
             ObjectNode o = arr.addObject();
@@ -268,12 +408,33 @@ public class MediaService {
         if (!Path.of(path).toFile().exists()) {
             return failed(taskId, "FILM_MISSING", "成片文件不存在: " + path);
         }
+        jdbc.update("UPDATE gen_task SET submit_id=?, status='SUCCEEDED', actual_credit=0, update_time=CURRENT_TIMESTAMP WHERE idempotency_key=?",
+            "mock-" + editKey.substring(0, 10), editKey);
         ObjectNode content = NF.objectNode();
         content.set("film", resp);
         return okWith(taskId, "film", runNo, "media.edit", content);
     }
 
     private JsonNode reconcile(String runNo, long runId, String taskId) {
+        // R5-5 悬挂兜底：非 SUCCEEDED 的账本任务再查网关一次，已完成即回填（不二次扣费：键不变）
+        List<Map<String, Object>> hanging = jdbc.queryForList(
+            "SELECT idempotency_key AS k FROM gen_task WHERE run_id=? AND status<>'SUCCEEDED' AND is_deleted=0", runId);
+        if (!hanging.isEmpty()) {
+            ObjectNode q = NF.objectNode();
+            q.put("runNo", runNo);
+            ArrayNode ka = q.putArray("keys");
+            hanging.forEach(h -> ka.add((String) h.get("k")));
+            try {
+                JsonNode resp = gateway.post("/media/query", q);
+                for (JsonNode t : resp.path("tasks")) {
+                    if (!"SUCCEEDED".equals(t.path("status").asText())) continue;
+                    jdbc.update("UPDATE gen_task SET submit_id=?, status='SUCCEEDED', actual_credit=?, update_time=CURRENT_TIMESTAMP WHERE idempotency_key=?",
+                        t.path("submitId").asText(), t.path("actualCredit").asInt(), t.path("key").asText());
+                }
+            } catch (RuntimeException e) {
+                log.warn("对账悬挂回查失败（保留 RUNNING 待下轮）: {}", e.getMessage());
+            }
+        }
         Map<String, Object> sums = jdbc.queryForMap(
             "SELECT COALESCE(SUM(est_credit),0) AS est, COALESCE(SUM(actual_credit),0) AS act FROM gen_task WHERE run_id=? AND is_deleted=0", runId);
         int est = ((Number) sums.get("est")).intValue();
@@ -335,7 +496,7 @@ public class MediaService {
     }
 
     private int unitPrice(String channel) {
-        String prov = channel.equals("IMAGE") ? "mock-image" : "mock-video";
+        String prov = "mock-" + channel.toLowerCase();   // R5：四通道统一 mock-<channel>
         Double p = jdbc.queryForObject(
             "SELECT credit_per_unit FROM price_table WHERE provider=? AND channel=? AND is_deleted=0 ORDER BY effective_from DESC LIMIT 1",
             Double.class, prov, channel);

@@ -120,6 +120,18 @@ aigc-manju/
 - **DAG 拦截**：`media.identity` 步骤逐镜度量落 `identity_check`；任一镜 red → 步骤 FAILED（IDENTITY_RED，消息带镜号），run 停 FAILED；换脸 fixture 在样片门期间经网关错贴他人脸注入。
 - **视图路径陷阱**：网关 `/media/views` 返回 `dir`=media 目录、`ref`="views/xx.png"；Java 拼 `dir+"/"+ref`，若 dir 误返 views 子目录会双拼路径致 imread 失败全 UNVERIFIED（踩坑）。
 
+### 3.9 R5 落地要点（媒体与成本治理）
+
+- **四通道任务池**：`providers.py` 四通道 Mock（IMAGE/VIDEO/AUDIO/EDIT）+ RealStub 配置位（env `HUANMU_PROVIDER_<CH>`）；`workers.py` WorkerPool **每通道独立队列** + Semaphore 封顶（IMAGE2/VIDEO1/AUDIO4/EDIT1）。**共享单队列会被别通道 worker 取走误渲染**（EDIT worker 拿到 IMAGE 任务抛 ValueError 落 FAILED，踩坑）。
+- **提交-查询-回填**：submit 落 PENDING 即返回；Java `awaitTasks` 指数退避 200ms×2 封顶 2s、deadline 120s；query/submit 时 `requeue_stale` 重投悬挂（PENDING/RUNNING 不在队列）兜底崩溃恢复。**网关响应裸 JSON 无 {code,data} 包装**（控制面才有 ApiResponse）。
+- **不二次扣费**：submit 槽位级查账（doneKeys 全槽成功整镜跳过、部分完成只预占未完成槽）；幂等键含**门步修订号**（样片 REVISE 后新键重烧样片，FULL 未放行不烧）。
+- **钱包切额**：`budget_token` 仍 run 级，但 MEDIA createRun 的 limit = min(申请, 项目余额−已预占−已实扣)，createRun 全程持 driveLock 串行 → N 并发 MEDIA 只成功到余额上限（R5-8：100 预算 33/样片 → 3 成功 5 刹车）。**run 级各自 limit 不切额则并发不刹车**（踩坑）。
+- **样片退回分镜**：`media.sample` REVISE 特判调 `reviseStoryboard(sbId,[1],comment)`；BOARD 修订只重开 compile+judge，下游门首轮已批不重停 → BOARD run 修订后直接 SUCCEEDED（与 R3 同机制，验收断言按此写）。
+- **路由漏注册潜伏坑**：`agent_runtime.agents.ROUTES` 曾漏 `storyboard.revise` → 修订信封 UNKNOWN_TASK_TYPE、compile FAILED；R3 冒烟只断言响应形状没看 BOARD 状态故潜伏到 R5 才暴露（已补路由+回归测试）。**改路由表必须配 main 级断言**。
+- **异步契约波及旧冒烟**：R5 submit 异步后，e2e-r4 的换脸/无脸 fixture 提交后必须轮询 query 至 SUCCEEDED 再度量，否则读到旧帧（已加 WaitTasks）。
+- **对账明细**：`diff_detail` 库存 JSON 字符串，`GET /reconcile` 端点解析成数组返回（含 EDIT 价 0 行）；直接返字符串前端/冒烟 Where-Object 取不到 channel（踩坑）。
+- **主 schema 与迁移双写**：`wf_run.input_json` 既加进 `data/schema.sqlite.sql`（Java 集成测试直接读主 schema 建临时库），也保留 `init-db.py` PRAGMA 幂等迁移（旧库升级）；只写迁移不写主 schema 会炸集成测试（踩坑）。
+
 ## 4. 接口文档
 
 统一响应 `{code:0, msg:"ok", data:{...}}`；错误 code=400（参数）/409（状态冲突）。Base `http://localhost:8080`。CORS 开发期全放开。
@@ -134,7 +146,7 @@ aigc-manju/
 | 4 | GET `/api/runs/{runNo}` | — | 同上 |
 | 5 | GET `/api/runs/{runNo}/timeline?fromSeq=0` | 增量拉取 | `{spentCredit, next: "HUMAN:step"\|"AGENT:step"\|"DONE"\|"ESCALATED:step"\|"FAILED:step", events:[{seq,step,type,taskId,fp,time}]}` |
 | 6 | POST `/api/runs/{runNo}/gates/{stepKey}/decision` | `{decision: APPROVE\|REVISE, comment?}` | `{stepKey, state, revisionNo, eventSeq}` |
-| 6b | GET `/api/runs/{runNo}/reconcile` | — | `{estTotal, actualTotal, diff, diffDetail}`（R2 最小版，规格 #15 提前落地） |
+| 6b | GET `/api/runs/{runNo}/reconcile` | — | `{estTotal, actualTotal, diff, diffDetail:[{shotNo,channel,est,actual}]}`（R5：diffDetail 解析为数组，含 EDIT 价 0 行） |
 | 7 | POST `/api/storyboards/compile` | `{runNo(上游运行), episodeNo?, targetSec?, shotRange?}` | `{storyboardId, runNo, status, revisionNo, totalSec, mode, shots[], judge{total,failed,failedShots}}`（R3：创建 BOARD run 同步驱动） |
 | 8 | POST `/api/storyboards/{id}/revise` | `{shotNos?[], humanComment?}`（不传取最近 BLOCK 失败镜） | `{revisionNo, rewritten[], judge{failed,failedShots}, status}`（上限 2 轮转 ESCALATED） |
 | 9 | GET `/api/storyboards/{id}/violations?scope=` | scope 可选 SHOT/ASSET/SCRIPT/EPISODE | `{items:[{shotNo, rule, scope, severity, detail(含改法)}]}` |
@@ -143,6 +155,8 @@ aigc-manju/
 | 10c | GET `/api/assets?projectId=` | — | `{items:[{id, anchorCode, anchorType, lockEnabled, specText, views[]}]}` |
 | 11 | POST `/api/shots/{shotId}/identity-check` | `{}` | `{shotId, red, measure:{shotNo, results:[{anchor, faceFound, cosSim, vlmVerdict, passed, status: PASS\|FAIL\|UNVERIFIED, reason}], threshold}}`（R4：主体口径，落 identity_check） |
 | 12 | GET `/api/storyboards/{id}/props` | — | `{ledger:[{shotNo, prop, initPos, holder, endState}], breaks:[{shotNo, prop, from?, to?, reason}]}`（R4：读 prop_ledger + 断点定位） |
+| 13 | POST `/api/runs/{runNo}/media/estimate` | `{}` | `{estCredit, breakdown, balance:{limit,reserved,actual,available,affordable}}`（R5：价表+余额校验，limit 为项目切额后钱包） |
+| 14 | POST `/api/runs/{runNo}/media/submit` | `{mode: SAMPLE\|FULL}` | `{tasks, reserved, actual, mode, bestOf2Shots}`（R5：槽位级查账不二次扣费；重复提交零新增） |
 
 runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。MEDIA 阶段含 FFmpeg 渲染，createRun/放行可能耗时 10–30s。
 
@@ -150,10 +164,11 @@ runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。ME
 
 | 方法 路径 | 请求 | 响应 |
 |---|---|---|
-| GET `/health` | — | `{ok, service, mode:"mock"}` |
-| POST `/media/estimate` | `{shotCount, bestOf2Shots?}` | `{estCredit, breakdown:{image,video}}`（读价表） |
-| POST `/media/submit` | `{runNo, mode: SAMPLE\|FULL, shots:[{shotNo,durationSec,sceneLabel,charsLabel,dialogue?,faceKey?}], keys:{"镜号:通道":幂等键}}` | `{tasks:[{shotNo,channel,submitId,status,file,estCredit,actualCredit,faceKey?\|lastFrame?}], dir}`（tasks.json 按幂等键去重；R4：IMAGE 贴脸+尾帧链底图，VIDEO 截 last{N}.png） |
-| POST `/media/edit` | `{runNo, shots, aigcLabel?}` | `{path, durationSec, expectedSec, subtitleCount, aigcLabel}`（concat→字幕+AIGC 角标→film.mp4→ffprobe 验时长） |
+| GET `/health` | — | `{ok, service, mode:"mock", providers:{通道:供应商}, concurrency:{供应商:上限}}` |
+| POST `/media/estimate` | `{shotCount, bestOf2Shots?, dialogueCount?}` | `{estCredit, breakdown:{image,video,audio}}`（读价表） |
+| POST `/media/submit` | `{runNo, mode: SAMPLE\|FULL, shots:[{shotNo,durationSec,sceneLabel,charsLabel,dialogue?,faceKey?,bestOf2?}], keys:{"镜号:通道[:候选]":幂等键}}` | `{tasks:[{shotNo,channel,submitId,status,file,estCredit,actualCredit,...}], dir}`（**R5 异步：落 PENDING 即返回**；按幂等键去重；IMAGE 贴脸+尾帧链底图，VIDEO 截 last{N}.png；bestOf2 两候选都 SUCCEEDED 才取优晋升） |
+| POST `/media/query` | `{runNo, keys?:[]}` | `{tasks:[账本 rec + key]}`（**裸 JSON 无包装**；空 keys=全账本；顺带重投悬挂任务） |
+| POST `/media/edit` | `{runNo, shots, aigcLabel?, key?}` | `{path, durationSec, expectedSec, subtitleCount, aigcLabel}`（concat→字幕+AIGC 角标→film.mp4→ffprobe 验时长；R5：key 入 EDIT 账价 0） |
 | POST `/media/views` | `{runNo, key, anchorCode, label?}` | `{views:[{view, ref}], dir}`（R4：三视图占位渲染，FRONT 贴脸） |
 | POST `/media/identity` | `{runNo, shotNo, anchors[], refs?:{anchor:绝对路径}}` | `{shotNo, results:[{anchor,faceFound,cosSim,vlmVerdict,passed,status,reason}], threshold}`（R4：YuNet+SFace 真实度量） |
 

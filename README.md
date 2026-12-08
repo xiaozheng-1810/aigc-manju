@@ -60,10 +60,11 @@ cd control-plane; & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\ma
                                           # Java 17 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成
 node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线冒烟
 pwsh -File scripts/e2e-r1-smoke.ps1       # R1 API 冒烟（15 断言，需控制面 :8080）
-pwsh -File scripts/e2e-r2-smoke.ps1       # R2 全链路（16 断言，需 :8080 + :8001）：四阶段 → 真实成片 → 账本 93/93/0
+pwsh -File scripts/e2e-r2-smoke.ps1       # R2 全链路（16 断言，需 :8080 + :8001）：四阶段 → 真实成片 → 账本 97/97/0
 pwsh -File scripts/e2e-r3-smoke.ps1       # R3（13 断言）：FULL 12~20 镜编译 → violations → 定向修订 → 上限转人工
 pwsh -File scripts/e2e-r4-smoke.ps1       # R4（16 断言）：三视图登记 → 道具账本 → 真实余弦 → 换脸标红 → 无脸无法验证 → DAG 拦截
-cd media-gateway; uv run pytest -q       # 视觉 7 条：128 维余弦/换脸 MISMATCH/无脸 UNVERIFIED（需 data/models，见 scripts/fetch-models.ps1）
+pwsh -File scripts/e2e-r5-smoke.ps1       # R5（17 断言）：预估余额 → 样片 REVISE 退回分镜 → best-of-2 两笔取优 → AUDIO/EDIT 入账 → 对账 142 闭环 → 重复提交零扣费
+cd media-gateway; uv run pytest -q       # 18 条：视觉 7 + providers 6 + workers 4 + 并发不超扣 1（并发需 :8080，离线自动 skip；视觉需 data/models）
 node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后端（REVISE + 两门放行 → DONE）
 ```
 
@@ -76,7 +77,7 @@ node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后�
 | R2 | 垂直切片：mock LLM → 分镜 → media-gateway → FFmpeg 真实成片 + 预算最小版 | ✅ tag `r2` |
 | R3 | 时长求解器 + 判据引擎 + 定向修订 + violations | ✅ tag `r3` |
 | R4 | 一致性三层：锚点三视图/道具账本/尾帧链 + YuNet/SFace 真实余弦 + 换脸标红 | ✅ tag `r4` |
-| R5 | Provider 四通道 + 样片门 + best-of-2 + 对账 + 并发不超扣 | ⏳ |
+| R5 | Provider 四通道 + 样片门 + best-of-2 + 对账 + 并发不超扣 | ✅ tag `r5` |
 | R6 | EvalOps + 规则装配器 + 四个王牌用例 + 全量回归 | ⏳ |
 | R7（可选） | 前端工程化（React 19 + Vite），17 页全量接真实 API | ⏳ |
 

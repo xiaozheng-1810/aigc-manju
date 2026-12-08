@@ -9,6 +9,16 @@ function Check($name, $cond) { if ($cond) { "PASS  $name" } else { "FAIL  $name"
 function Post($path, $obj) { Invoke-RestMethod -Method Post -Uri "$base$path" -ContentType 'application/json; charset=utf-8' -Body ($obj | ConvertTo-Json -Depth 8) }
 function GPost($path, $obj) { Invoke-RestMethod -Method Post -Uri "$gw$path" -ContentType 'application/json; charset=utf-8' -Body ($obj | ConvertTo-Json -Depth 8) }
 function Gate($runNo, $stepKey) { Post "/api/runs/$runNo/gates/$stepKey/decision" @{ decision = 'APPROVE' } }
+# R5 起 submit 异步：fixture 提交后轮询 query 至 SUCCEEDED 再度量（提交-查询-回填契约）
+function WaitTasks($runNo, $keys) {
+    foreach ($i in 1..100) {
+        $q = GPost '/media/query' @{ runNo = $runNo; keys = $keys }
+        $done = @($q.tasks | Where-Object { $_.status -eq 'SUCCEEDED' }).Count
+        if ($done -eq $keys.Count) { return }
+        Start-Sleep -Milliseconds 300
+    }
+    throw "fixture 任务超时未完成: $keys"
+}
 
 # 1. 24s 项目跑通 BOARD
 $proj = Post '/api/projects' @{ name = 'R4 演示 · 青霄宗'; topic = '外门弟子沈青梧受辱后觉醒上古剑脉，宗门大比夺回玄铁令'; genre = '修仙'; targetSec = 24; budgetCredit = 600 }
@@ -47,6 +57,7 @@ Check '余弦为真实分且过阈' ($r0.faceFound -eq $true -and $r0.cosSim -gt
 
 # 5. 换脸 fixture：样片门期间错贴沈青梧的脸到镜 1（主体是赵衡）-> 端点标红定位
 GPost '/media/submit' @{ runNo = $r4.runNo; mode = 'FULL'; shots = @(@{ shotNo = 1; durationSec = 8; sceneLabel = '山门'; charsLabel = '赵衡'; faceKey = '@CHR_沈青梧' }); keys = @{ '1:IMAGE' = 'r4-swap-img'; '1:VIDEO' = 'r4-swap-vid' } } > $null
+WaitTasks $r4.runNo @('r4-swap-img', 'r4-swap-vid')
 $swap = Post "/api/shots/$($shot1.shotId)/identity-check" @{}
 Check '换脸标红' ($swap.data.red -eq $true)
 $sr = $swap.data.measure.results[0]
@@ -63,6 +74,7 @@ Check 'FAIL 落在 media.identity 步' ($failEv.step -eq 'media.identity')
 
 # 7. 无脸素材：无法验证，不假通过
 GPost '/media/submit' @{ runNo = $r4.runNo; mode = 'FULL'; shots = @(@{ shotNo = 2; durationSec = 8; sceneLabel = '山门'; charsLabel = '沈青梧' }); keys = @{ '2:IMAGE' = 'r4-noface-img'; '2:VIDEO' = 'r4-noface-vid' } } > $null
+WaitTasks $r4.runNo @('r4-noface-img', 'r4-noface-vid')
 $nf = Post "/api/shots/$($shot2.shotId)/identity-check" @{}
 Check '无脸走无法验证' ($nf.data.measure.results[0].status -eq 'UNVERIFIED')
 Check '无脸不假通过' ($nf.data.red -eq $true -and $nf.data.measure.results[0].passed -eq $false)

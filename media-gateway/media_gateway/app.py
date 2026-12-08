@@ -1,69 +1,34 @@
-"""幻暮 media-gateway：出图/出片/声音/剪辑四通道（R2：IMAGE/VIDEO/EDIT mock 落地，AUDIO 预留）。
-- mock 供应商：FFmpeg 本地渲染占位首帧与镜头视频（确定性，同输入同输出）
-- 剪辑：concat 拼接 + drawtext 台词字幕 + AIGC 角标 → 真实可播放 film.mp4
-- 幂等：data/runs/<runNo>/media/tasks.json 按 idempotencyKey 去重，重复提交返回已有 submitId
-- 不写状态库：价表只读；账本(gen_task)/预算(budget_token)由 Java 控制面写
+"""幻暮 media-gateway：mock 媒体供应商网关（R2 起）+ R5 四通道异步任务池。
+
+提交-查询-回填：submit 落 PENDING 账本即返回 → worker 池按供应商 Semaphore 渲染 →
+Java 轮询 /media/query 指数退避回填实扣；悬挂任务 query/submit 时重投兜底。
 """
+
 from __future__ import annotations
 
-import json
-import os
-import sqlite3
 import subprocess
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from . import vision
+from .common import FFPROBE, drawtext, ffmpeg, ledger, price, run_dir, save_ledger
+from .providers import provider_for
+from .workers import WorkerPool
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-FFMPEG = os.environ.get("HUANMU_FFMPEG", r"D:\dev\software\FFmpeg\ffmpeg.exe")
-FFPROBE = os.environ.get("HUANMU_FFPROBE", r"D:\dev\software\FFmpeg\ffprobe.exe")
-FONT = "C\\\\:/Windows/Fonts/msyh.ttc"   # 滤镜选项层需双反斜杠转义盘符冒号（6.1.1 实测）
-DB = ROOT / "data" / "manju.db"
-W, H, FPS = 640, 360, 24
-
-app = FastAPI(title="huanmu-media-gateway")
+POOL = WorkerPool({ch: provider_for(ch) for ch in ("IMAGE", "VIDEO", "AUDIO", "EDIT")})
 
 
-def run_dir(run_no: str) -> Path:
-    d = ROOT / "data" / "runs" / run_no / "media"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    POOL.start()
+    yield
+    await POOL.stop()
 
 
-def price(channel: str, provider: str = None) -> float:
-    prov = provider or ("mock-image" if channel == "IMAGE" else "mock-video" if channel == "VIDEO" else "mock-edit")
-    with sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True) as c:
-        row = c.execute(
-            "SELECT credit_per_unit FROM price_table WHERE provider=? AND channel=? AND is_deleted=0 ORDER BY effective_from DESC LIMIT 1",
-            (prov, channel)).fetchone()
-    if row is None:
-        raise HTTPException(400, f"价表缺失: {prov}/{channel}")
-    return float(row[0])
-
-
-def ffmpeg(args: list[str], cwd: Path) -> None:
-    p = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *args],
-                       cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=180)
-    if p.returncode != 0:
-        raise HTTPException(500, f"ffmpeg 失败: {p.stderr[-400:]}")
-
-
-def ledger(d: Path) -> dict:
-    f = d / "tasks.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-
-
-def save_ledger(d: Path, data: dict) -> None:
-    (d / "tasks.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-
-
-def drawtext(textfile: str, **kw) -> str:
-    opts = {"fontfile": FONT, "textfile": textfile, "fontcolor": "white"}
-    opts.update(kw)
-    return "drawtext=" + ":".join(f"{k}={v}" for k, v in opts.items())
+app = FastAPI(title="huanmu-media-gateway", lifespan=lifespan)
 
 
 # ---------- 模型 ----------
@@ -75,43 +40,69 @@ class ShotIn(BaseModel):
     charsLabel: str = ""
     dialogue: dict | None = None
     faceKey: str | None = None      # R4：首帧贴哪张锚点脸；None/unknown=无脸（无法验证分支）
+    bestOf2: bool = False           # R5-4：同镜两候选取优，记账两笔
 
 
 class EstimateReq(BaseModel):
     shotCount: int = Field(ge=1)
     bestOf2Shots: list[int] = []
+    dialogueCount: int = 0
 
 
 class SubmitReq(BaseModel):
     runNo: str
     mode: str = "FULL"           # SAMPLE / FULL
     shots: list[ShotIn]
-    keys: dict[str, str]         # "shotNo:CHANNEL" -> idempotencyKey（Java 派生）
+    keys: dict[str, str]         # "shotNo:CHANNEL[:cand]" -> idempotencyKey（Java 派生）
+
+
+class QueryReq(BaseModel):
+    runNo: str
+    keys: list[str] = []
 
 
 class EditReq(BaseModel):
     runNo: str
     shots: list[ShotIn]
     aigcLabel: str = "AI生成"
+    key: str | None = None       # R5：EDIT 通道入账本（价 0）
+
+
+class ViewsReq(BaseModel):
+    runNo: str
+    key: str
+    anchorCode: str
+    label: str = ""
+
+
+class IdentityReq(BaseModel):
+    runNo: str
+    shotNo: int
+    anchors: list[str]
+    refs: dict[str, str] = {}
 
 
 # ---------- 端点 ----------
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "media-gateway", "mode": "mock"}
+    return {"ok": True, "service": "media-gateway", "mode": "mock",
+            "providers": {ch: p.name for ch, p in POOL.providers.items()},
+            "concurrency": {p.name: p.concurrency for p in POOL.providers.values()}}
 
 
 @app.post("/media/estimate")
 def estimate(req: EstimateReq):
     img_n = req.shotCount + len(req.bestOf2Shots)
     vid_n = req.shotCount
-    img, vid = price("IMAGE"), price("VIDEO")
+    aud_n = req.dialogueCount
+    img, vid, aud = price("IMAGE"), price("VIDEO"), price("AUDIO")
     return {
-        "estCredit": int(img_n * img + vid_n * vid),
+        "estCredit": int(img_n * img + vid_n * vid + aud_n * aud),
         "breakdown": {
             "image": {"count": img_n, "provider": "mock-image", "unitCredit": img},
             "video": {"count": vid_n, "provider": "mock-video", "unitCredit": vid},
+            "audio": {"count": aud_n, "provider": "mock-audio", "unitCredit": aud},
         },
     }
 
@@ -121,67 +112,53 @@ def submit(req: SubmitReq):
     d = run_dir(req.runNo)
     book = ledger(d)
     tasks = []
-    palette = [("0x16213e", "0x1a3a5c"), ("0x1a1a2e", "0x3a2a4d"), ("0x0f3460", "0x16213e"),
-               ("0x2c2c34", "0x4a3b2a"), ("0x1e3a2f", "0x2a4a3a")]
     for s in req.shots:
+        img_keys = [f"{s.shotNo}:IMAGE:{c}" for c in (0, 1)] if s.bestOf2 else [f"{s.shotNo}:IMAGE"]
+        plan = [(k, "IMAGE") for k in img_keys] + [(f"{s.shotNo}:VIDEO", "VIDEO")]
+        if s.dialogue and s.dialogue.get("line"):
+            plan.append((f"{s.shotNo}:AUDIO", "AUDIO"))
         shot_tasks = []
-        for channel, ext in (("IMAGE", "png"), ("VIDEO", "mp4")):
-            key = req.keys.get(f"{s.shotNo}:{channel}")
+        for slot, channel in plan:
+            key = req.keys.get(slot)
             if not key:
-                raise HTTPException(400, f"缺幂等键: {s.shotNo}:{channel}")
+                raise HTTPException(400, f"缺幂等键: {slot}")
             if key in book:                                   # 幂等：已提交直接返回，不重复生成/扣费
-                shot_tasks.append(book[key])
+                rec = book[key]
+                if rec.get("status") in ("PENDING", "RUNNING"):
+                    rec["key"] = key
+                    POOL.enqueue(rec, force=True)             # 悬挂重投
+                shot_tasks.append(rec)
                 continue
-            c0, c1 = palette[(s.shotNo - 1) % len(palette)]
-            base = f"shot{s.shotNo}.{ext}"
-            label = f"shot{s.shotNo}.txt"
-            (d / label).write_text(f"镜 {s.shotNo} · {s.sceneLabel}\n{s.charsLabel}", encoding="utf-8")
-            src = f"gradients=s={W}x{H}:c0={c0}:c1={c1}:n=2:d={s.durationSec}:r={FPS}"
-            dt = drawtext(label, fontsize="28", x="(w-text_w)/2", y="(h-text_h)/2",
-                          line_spacing="14", box="1", boxcolor="black@0.35", boxborderw="14")
-            if channel == "IMAGE":
-                # 尾帧链（R4-3）：上一镜尾帧真实文件做底；首帧贴锚点脸（R4-4）
-                prev = d / f"last{s.shotNo - 1}.png"
-                face = vision.face_file(s.faceKey) if s.faceKey else None
-                if prev.exists():
-                    args = ["-i", prev.name]
-                else:
-                    args = ["-f", "lavfi", "-i", src]
-                if face and face.exists():
-                    args += ["-i", str(face)]
-                    filt = f"[0:v]{dt}[bg];[1:v]scale=240:-1[f];[bg][f]overlay=(W-w)/2:(H-h)/2[v]"
-                    args += ["-filter_complex", filt, "-map", "[v]"]
-                else:
-                    args += ["-vf", dt]
-                ffmpeg([*args, "-frames:v", "1", base], d)
-            else:
-                ffmpeg(["-f", "lavfi", "-i", src, "-vf", dt,
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                        "-pix_fmt", "yuv420p", "-t", str(s.durationSec), base], d)
-                # 截尾帧供下一镜做参考（真实文件链）
-                ffmpeg(["-sseof", "-0.2", "-i", base, "-update", "1",
-                        "-frames:v", "1", f"last{s.shotNo}.png"], d)
+            cand = int(slot.rsplit(":", 1)[1]) if slot.count(":") == 2 else None
             rec = {"shotNo": s.shotNo, "channel": channel, "submitId": f"mock-{key[:10]}",
-                   "status": "SUCCEEDED", "file": base,
-                   "estCredit": int(price(channel)), "actualCredit": int(price(channel))}
-            if channel == "IMAGE":
-                rec["faceKey"] = s.faceKey
-            else:
-                rec["lastFrame"] = f"last{s.shotNo}.png"
+                   "status": "PENDING", "file": None,
+                   "estCredit": int(price(channel)), "actualCredit": 0,
+                   "runNo": req.runNo, "key": key,
+                   "groupKeys": [req.keys[k] for k in img_keys] if cand is not None else None,
+                   "params": {"shotNo": s.shotNo, "durationSec": s.durationSec,
+                              "sceneLabel": s.sceneLabel, "charsLabel": s.charsLabel,
+                              "faceKey": s.faceKey, "dialogue": s.dialogue, "cand": cand}}
             book[key] = rec
+            POOL.enqueue(rec)
             shot_tasks.append(rec)
         save_ledger(d, book)
         tasks.extend(shot_tasks)
     return {"tasks": tasks, "dir": str(d)}
 
 
+@app.post("/media/query")
+def query(req: QueryReq):
+    POOL.requeue_stale(req.runNo)                              # 悬挂任务轮询兜底
+    book = ledger(run_dir(req.runNo))
+    keys = req.keys or list(book)
+    return {"tasks": [dict(book[k], key=k) for k in keys if k in book]}
+
+
 @app.post("/media/edit")
 def edit(req: EditReq):
     d = run_dir(req.runNo)
-    # 1) concat 拼接（同编码参数，-c copy）
-    lines = []
+    lines, subs = [], []
     t = 0.0
-    subs = []
     for s in req.shots:
         vf = d / f"shot{s.shotNo}.mp4"
         if not vf.exists():
@@ -211,25 +188,17 @@ def edit(req: EditReq):
                         "-of", "default=noprint_wrappers=1:nokey=1", "film.mp4"],
                        cwd=d, capture_output=True, text=True, timeout=60)
     duration = float(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else t
+    if req.key:                                               # R5：EDIT 通道记账（价 0）
+        book = ledger(d)
+        book[req.key] = {"shotNo": 0, "channel": "EDIT", "submitId": f"mock-{req.key[:10]}",
+                         "status": "SUCCEEDED", "file": "film.mp4",
+                         "estCredit": int(price("EDIT")), "actualCredit": int(price("EDIT"))}
+        save_ledger(d, book)
     return {"path": str(d / "film.mp4"), "durationSec": round(duration, 2), "expectedSec": t,
             "subtitleCount": len(subs), "aigcLabel": req.aigcLabel}
 
 
 # ---------- R4：三视图登记 / 身份度量 ----------
-
-class ViewsReq(BaseModel):
-    runNo: str
-    key: str                  # 资产 slug，如 chr_shenqingwu
-    anchorCode: str           # @CHR_沈青梧
-    label: str = ""
-
-
-class IdentityReq(BaseModel):
-    runNo: str
-    shotNo: int
-    anchors: list[str]
-    refs: dict[str, str] = {}   # anchorCode → 参考正脸绝对路径（登记过的 FRONT 视图优先）
-
 
 @app.post("/media/views")
 def views(req: ViewsReq):
@@ -243,7 +212,7 @@ def views(req: ViewsReq):
         (d / tf).write_text(f"{req.label or req.anchorCode}\n{view}", encoding="utf-8")
         dt = drawtext(tf, fontsize="26", x="(w-text_w)/2", y="h-th-24",
                       box="1", boxcolor="black@0.35", boxborderw="10")
-        src = f"gradients=s={W}x{H}:c0=0x16213e:c1=0x1a3a5c:n=2:d=1:r={FPS}"
+        src = "gradients=s=640x360:c0=0x16213e:c1=0x1a3a5c:n=2:d=1:r=24"
         if view == "FRONT" and face and face.exists():
             ffmpeg(["-f", "lavfi", "-i", src, "-i", str(face),
                     "-filter_complex", f"[0:v]{dt}[bg];[1:v]scale=240:-1[f];[bg][f]overlay=(W-w)/2:(H-h)/2[v]",

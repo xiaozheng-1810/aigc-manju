@@ -13,10 +13,12 @@ public class RunController {
 
     private final WorkflowEngine engine;
     private final JdbcTemplate jdbc;
+    private final com.huanmu.control.media.MediaService media;
 
-    public RunController(WorkflowEngine engine, JdbcTemplate jdbc) {
+    public RunController(WorkflowEngine engine, JdbcTemplate jdbc, com.huanmu.control.media.MediaService media) {
         this.engine = engine;
         this.jdbc = jdbc;
+        this.media = media;
     }
 
     // ---- 项目（R2-1 提前最小落地：runs 需要归属项目）----
@@ -52,7 +54,31 @@ public class RunController {
         long projectId = ((Number) body.get("projectId")).longValue();
         String stage = (String) body.get("stage");
         Integer budget = body.get("budgetCredit") instanceof Number n ? n.intValue() : null;
-        return ApiResponse.ok(engine.createRun(projectId, stage, budget));
+        String inputJson = null;
+        if (body.get("bestOf2Shots") instanceof List<?> l) {   // R5-4：同镜两候选取优
+            try {
+                inputJson = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .writeValueAsString(Map.of("bestOf2Shots", l));
+            } catch (Exception e) {
+                throw new IllegalArgumentException("bestOf2Shots 序列化失败", e);
+            }
+        }
+        return ApiResponse.ok(engine.createRun(projectId, stage, budget, inputJson));
+    }
+
+    /** R5-7：预估（价表 + 余额校验）。 */
+    @PostMapping("/runs/{runNo}/media/estimate")
+    public Map<String, Object> mediaEstimate(@PathVariable String runNo) {
+        return ApiResponse.ok(new com.fasterxml.jackson.databind.ObjectMapper()
+            .convertValue(media.estimatePublic(runNo), Map.class));
+    }
+
+    /** R5-7：提交（SAMPLE/FULL；幂等账本保护）。 */
+    @PostMapping("/runs/{runNo}/media/submit")
+    public Map<String, Object> mediaSubmit(@PathVariable String runNo, @RequestBody Map<String, Object> body) {
+        String mode = (String) body.getOrDefault("mode", "FULL");
+        return ApiResponse.ok(new com.fasterxml.jackson.databind.ObjectMapper()
+            .convertValue(media.submitPublic(runNo, mode), Map.class));
     }
 
     @GetMapping("/runs/{runNo}")
@@ -80,6 +106,15 @@ public class RunController {
             "SELECT r.est_total AS estTotal, r.actual_total AS actualTotal, r.diff, r.diff_detail AS diffDetail " +
             "FROM reconcile_record r JOIN wf_run w ON w.id=r.run_id WHERE w.run_no=?", runNo);
         if (rows.isEmpty()) throw new IllegalArgumentException("该运行尚无对账记录: " + runNo);
-        return ApiResponse.ok(rows.get(0));
+        Map<String, Object> row = new java.util.LinkedHashMap<>(rows.get(0));
+        Object dd = row.get("diffDetail");
+        if (dd instanceof String s && !s.isBlank()) {
+            try {
+                row.put("diffDetail", new com.fasterxml.jackson.databind.ObjectMapper().readValue(s, List.class));
+            } catch (Exception e) {
+                row.put("diffDetail", List.of());
+            }
+        }
+        return ApiResponse.ok(row);
     }
 }

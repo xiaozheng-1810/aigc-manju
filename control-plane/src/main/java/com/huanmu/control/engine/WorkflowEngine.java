@@ -55,29 +55,45 @@ public class WorkflowEngine {
     // ---------- 创建 ----------
 
     public Map<String, Object> createRun(long projectId, String stage, Integer budgetCredit) {
-        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM project WHERE id=? AND is_deleted=0", Integer.class, projectId);
-        if (exists == null || exists == 0) throw new IllegalArgumentException("项目不存在: " + projectId);
-        List<DagTemplates.StepDef> defs = DagTemplates.of(stage);
-        int budget = budgetCredit == null ? props.defaultBudgetCredit() : budgetCredit;
+        return createRun(projectId, stage, budgetCredit, null);
+    }
 
-        String runNo = tx.execute(s -> {
-            String prefix = "R" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-            Integer cnt = jdbc.queryForObject("SELECT COUNT(*) FROM wf_run WHERE run_no LIKE ?", Integer.class, prefix + "%");
-            String no = prefix + String.format("%04d", (cnt == null ? 0 : cnt) + 1);
-            jdbc.update("INSERT INTO wf_run (run_no, project_id, stage, status, budget_credit) VALUES (?,?,?,?,?)",
-                no, projectId, stage, "READY", budget);
-            long runId = jdbc.queryForObject("SELECT id FROM wf_run WHERE run_no=?", Long.class, no);
-            for (int i = 0; i < defs.size(); i++) {
-                DagTemplates.StepDef d = defs.get(i);
-                jdbc.update("INSERT INTO wf_step (run_id, step_key, state, is_gate) VALUES (?,?,?,?)",
-                    runId, d.stepKey(), i == 0 ? StepState.READY.name() : StepState.PENDING.name(), d.isGate() ? 1 : 0);
+    public Map<String, Object> createRun(long projectId, String stage, Integer budgetCredit, String inputJson) {
+        synchronized (driveLock) {
+            Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM project WHERE id=? AND is_deleted=0", Integer.class, projectId);
+            if (exists == null || exists == 0) throw new IllegalArgumentException("项目不存在: " + projectId);
+            List<DagTemplates.StepDef> defs = DagTemplates.of(stage);
+            int budget = budgetCredit == null ? props.defaultBudgetCredit() : budgetCredit;
+            // R5-8：MEDIA 钱包按项目余额切额（limit = min(申请, 项目剩余)），并发创建不超扣
+            int limit = budget;
+            if ("MEDIA".equals(stage)) {
+                Integer rem = jdbc.queryForObject(
+                    "SELECT p.budget_credit - COALESCE((SELECT SUM(bt.reserved_credit + bt.actual_credit) " +
+                    "FROM budget_token bt JOIN wf_run w ON w.id = bt.run_id WHERE w.project_id = p.id AND w.is_deleted = 0), 0) " +
+                    "FROM project p WHERE p.id = ?", Integer.class, projectId);
+                limit = Math.min(budget, Math.max(0, rem == null ? 0 : rem));
             }
-            jdbc.update("INSERT INTO budget_token (run_id, limit_credit) VALUES (?,?)", runId, budget);
-            return no;
-        });
+            final int limitFinal = limit;
 
-        drive(runNo);
-        return runView(runNo);
+            String runNo = tx.execute(s -> {
+                String prefix = "R" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
+                Integer cnt = jdbc.queryForObject("SELECT COUNT(*) FROM wf_run WHERE run_no LIKE ?", Integer.class, prefix + "%");
+                String no = prefix + String.format("%04d", (cnt == null ? 0 : cnt) + 1);
+                jdbc.update("INSERT INTO wf_run (run_no, project_id, stage, status, budget_credit, input_json) VALUES (?,?,?,?,?,?)",
+                    no, projectId, stage, "READY", budget, inputJson);
+                long runId = jdbc.queryForObject("SELECT id FROM wf_run WHERE run_no=?", Long.class, no);
+                for (int i = 0; i < defs.size(); i++) {
+                    DagTemplates.StepDef d = defs.get(i);
+                    jdbc.update("INSERT INTO wf_step (run_id, step_key, state, is_gate) VALUES (?,?,?,?)",
+                        runId, d.stepKey(), i == 0 ? StepState.READY.name() : StepState.PENDING.name(), d.isGate() ? 1 : 0);
+                }
+                jdbc.update("INSERT INTO budget_token (run_id, limit_credit) VALUES (?,?)", runId, limitFinal);
+                return no;
+            });
+
+            drive(runNo);
+            return runView(runNo);
+        }
     }
 
     // ---------- 驱动 ----------
@@ -114,7 +130,7 @@ public class WorkflowEngine {
                         result = agent.execute(envelope);
                     }
                 } catch (RuntimeException e) {
-                    log.warn("agent 执行失败 {}: {}", taskId, e.getMessage());
+                    log.warn("agent 执行失败 {}: {}", taskId, e.getMessage(), e);
                     tx.executeWithoutResult(s -> {
                         events.append(runId, stepId, EventType.FAIL, taskId, IdempotencyKeys.sha256Hex(e.getMessage() == null ? "" : e.getMessage()));
                         advance(stepId, StepState.RUNNING, EventType.FAIL, false);
@@ -212,6 +228,13 @@ public class WorkflowEngine {
                         advance(stepId, StepState.WAITING_GATE, EventType.GATE_REVISE, false);
                         return a.seq();
                     });
+                    if ("media.sample".equals(stepKey)) {
+                        // R5 验收：样片不满意退回分镜修订；sample 重投只烧样片钱，FULL 未放行不烧
+                        List<Long> sbs = jdbc.queryForList(
+                            "SELECT id FROM storyboard WHERE run_id IN (SELECT id FROM wf_run WHERE project_id=" +
+                            "(SELECT project_id FROM wf_run WHERE id=?)) ORDER BY id DESC LIMIT 1", Long.class, runId);
+                        if (!sbs.isEmpty()) reviseStoryboard(sbs.get(0), List.of(1), comment);
+                    }
                 }
             } else {
                 throw new IllegalArgumentException("decision 必须是 APPROVE / REVISE");

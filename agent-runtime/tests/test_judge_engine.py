@@ -123,3 +123,9 @@ def test_fail_closed_unknown_rule(monkeypatch):
     report = judge.judge(sb, 1001)
     assert report.failed >= 1
     assert any(i.rule == "SHOT-NOT-IMPLEMENTED" and not i.passed for i in report.items)
+
+
+def test_revise_task_type_routed():
+    # R5 踩坑回归：main.ROUTES 漏注册 storyboard.revise 曾致修订信封 UNKNOWN_TASK_TYPE
+    from agent_runtime.agents import ROUTES
+    assert ROUTES.get("storyboard.revise") is storyboard.run

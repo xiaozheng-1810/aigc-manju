@@ -12,5 +12,6 @@ ROUTES = {
     "story.script": story.run,
     "storyboard.compile": storyboard.run,
     "storyboard.judge": storyboard.run,
+    "storyboard.revise": storyboard.run,
     "asset.register": asset.run,
 }
