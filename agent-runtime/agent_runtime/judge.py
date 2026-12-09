@@ -1,4 +1,4 @@
-"""机械判据引擎（R3-4）：分镜阶段评估 SHOT(70) + EPISODE(4) + ASSET 接续类(3)。
+"""机械判据引擎（R3-4）：分镜阶段评估 SHOT(70) + EPISODE(13) + ASSET 接续类(3)。
 fail-closed：范围内无求值器的判据一律 FAIL（缺证据即拦），不放行。
 ASSET 人脸/三视图类与 SCRIPT 类在后续阶段（R4/剧本门）评估，不在本阶段范围。
 WARN 级失败不阻塞（status 仍 ok），但逐条上报。
@@ -1062,6 +1062,76 @@ def judge_script(script: dict, project_id: int) -> JudgeReport:
     return JudgeReport(total=len(items), failed=len(failed), items=items)
 
 
+# ---------- P4-B5：EPISODE 4→13（2 BLOCK 结构 + 7 WARN 节奏/收尾） ----------
+
+EP_FULL_ONLY = {"EP-SHOT-DENSITY", "EP-SCENE-COVER", "EP-HOOK-DURATION", "EP-LAST-SIZE"}
+
+
+def _ep_full(c: Ctx) -> bool:
+    return len(c.shots) >= 12
+
+
+def r_ep_target_pos(c: Ctx, s: dict) -> tuple[bool, str]:
+    t = c.sb.get("targetSec", 0)
+    ok = isinstance(t, (int, float)) and t > 0 and abs(c.sb.get("totalSec", t) - t) < 0.01
+    return ok, f"目标 {t}s / 声明 {c.sb.get('totalSec')}s"
+
+
+def r_ep_trans_count(c: Ctx, s: dict) -> tuple[bool, str]:
+    n = sum(1 for x in c.shots[1:] if x.get("transition") is not None)
+    ok = n == len(c.shots) - 1
+    return ok, f"转场 {n}/{len(c.shots) - 1}"
+
+
+def r_ep_duration_budget(c: Ctx, s: dict) -> tuple[bool, str]:
+    t = c.sb.get("targetSec", 0)
+    return 0 < t <= 180, f"单集 {t}s"
+
+
+def r_ep_shot_density(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not _ep_full(c):
+        return True, "镜数少不评密度"
+    t = c.sb.get("targetSec", 0) or 1
+    d = len(c.shots) / t
+    return 0.15 <= d <= 0.5, f"镜/秒 {d:.2f}"
+
+
+def r_ep_scene_cover(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not _ep_full(c):
+        return True, "镜数少不评场景覆盖"
+    n = len({x.get("sceneAnchor") for x in c.shots})
+    return n >= 2, f"{n} 个场景"
+
+
+def r_ep_hook_duration(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not _ep_full(c):
+        return True, "镜数少不评开场镜长"
+    d = c.shot(1).get("durationSec", 0) if c.shot(1) else 0
+    return d <= 6, f"首镜 {d}s"
+
+
+def r_ep_last_size(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not _ep_full(c):
+        return True, "镜数少不评收尾景别"
+    last = c.shot(len(c.shots))
+    ok = bool(last) and last.get("shotSize") not in {"ELS", "LS"}
+    return ok, f"尾镜景别 {last.get('shotSize') if last else '缺'}"
+
+
+def r_ep_unit_duration(c: Ctx, s: dict) -> tuple[bool, str]:
+    units: dict[int, float] = {}
+    for x in c.shots:
+        units[x.get("genUnit", 0)] = units.get(x.get("genUnit", 0), 0) + x.get("durationSec", 0)
+    bad = [u for u, d in units.items() if d > 30]
+    return not bad, f"超 30s 单元 {bad}" if bad else f"单元时长 max {max(units.values(), default=0):.1f}s"
+
+
+def r_ep_dlg_speaker_registered(c: Ctx, s: dict) -> tuple[bool, str]:
+    bad = sorted({(x.get("dialogue") or {}).get("speaker") for x in c.shots
+                  if x.get("dialogue") and c.registered.get((x.get("dialogue") or {}).get("speaker")) != "CHR"})
+    return not bad, ",".join(bad) or "说话人均登记 CHR"
+
+
 EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
     "SHOT-ONE-ACTION": r_one_action,
     "SHOT-ADJ-DUP-ACTION": r_adj_dup,
@@ -1140,6 +1210,15 @@ EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
     "SHOT-MS-RATIO": r_ms_ratio,
     "SHOT-DURATION-SPREAD": r_duration_spread,
     "SHOT-SCENE-CONTIGUOUS": r_scene_contiguous,
+    "EP-TARGET-POS": r_ep_target_pos,
+    "EP-TRANS-COUNT": r_ep_trans_count,
+    "EP-DURATION-BUDGET": r_ep_duration_budget,
+    "EP-SHOT-DENSITY": r_ep_shot_density,
+    "EP-SCENE-COVER": r_ep_scene_cover,
+    "EP-HOOK-DURATION": r_ep_hook_duration,
+    "EP-LAST-SIZE": r_ep_last_size,
+    "EP-UNIT-DURATION": r_ep_unit_duration,
+    "EP-DLG-SPEAKER-REGISTERED": r_ep_dlg_speaker_registered,
 }
 
 EP_RULES = {"EP-TOTAL-DURATION", "EP-SHOT-COUNT-RANGE", "EP-HOOK-FIRST-SHOT", "EP-CLIFFHANGER-LAST"}
@@ -1150,6 +1229,8 @@ ONCE_RULES = EP_RULES | {
     "SHOT-DLG-RATIO", "SHOT-CU-RATIO", "SHOT-NO-4-SAME-SIZE", "SHOT-DURATION-MEAN", "SHOT-CAM-MIX",
     "SHOT-SCENE-BALANCE", "SHOT-NO-ADJ-SAME-CAM", "SHOT-TRANS-EMO-RATIO", "SHOT-DURATION-SPREAD",
     "SHOT-SCENE-CONTIGUOUS", "SHOT-MS-RATIO",
+    "EP-TARGET-POS", "EP-TRANS-COUNT", "EP-DURATION-BUDGET", "EP-SHOT-DENSITY", "EP-SCENE-COVER",
+    "EP-HOOK-DURATION", "EP-LAST-SIZE", "EP-UNIT-DURATION", "EP-DLG-SPEAKER-REGISTERED",
 }
 
 
@@ -1190,5 +1271,7 @@ def blocking_failed(report: JudgeReport) -> list[JudgeItem]:
                   "ASSET-ANCHOR-COUNT-MIN", "ASSET-TRIVIEW-VIEW-ENUM",
                   "SCRIPT-REVERSAL-POSITION", "SCRIPT-LOGLINE-LEN", "SCRIPT-TITLE-LEN",
                   "SCRIPT-BEAT-DISTINCT", "SCRIPT-SCENE-COUNT", "SCRIPT-DIALOGUE-COVER",
-                  "SCRIPT-ACTION-LEN", "SCRIPT-REVERSAL-LAST-THIRD"}
+                  "SCRIPT-ACTION-LEN", "SCRIPT-REVERSAL-LAST-THIRD",
+                  "EP-DURATION-BUDGET", "EP-SHOT-DENSITY", "EP-SCENE-COVER", "EP-HOOK-DURATION",
+                  "EP-LAST-SIZE", "EP-UNIT-DURATION", "EP-DLG-SPEAKER-REGISTERED"}
     return [i for i in report.items if not i.passed and i.rule not in warn_codes]

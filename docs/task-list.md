@@ -91,5 +91,5 @@ T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查
 ### 二期首四件（P1/P3/P4/P6）
 1. ⏸ P1：本机未装 docker，compose up 无法验收；装 docker 或云主机评估后再动（`deploy/docker-compose.yml` 三容器+nginx+持久卷）
 2. ✅ P3：`mcp-server/server.py` stdio 6 tool（run_create/run_gate/run_view/estimate/eval_run/produce）；`scripts/mcp-smoke.py` 外部客户端一次生产 SUCCEEDED+成片+estimate 62+eval PASS
-3. ⏳ P4：判据 36→138 按四族分批补，每批参数化测试绿（B1 ✅ SHOT 18→30；B2a ✅ 30→50；B2b ✅ 50→70；B3 ✅ ASSET 8→32；B4 ✅ SCRIPT 6→23；现 129 条；余 B5 EPISODE+9）
+3. ✅ P4：判据 36→138 五批补全（B1 SHOT18→30 / B2a 30→50 / B2b 50→70 / B3 ASSET8→32 / B4 SCRIPT6→23 / B5 EPISODE4→13），138 条分布验收测试绿；355 单测 / mock+真 r2r3 / eval 全绿
 4. ⏳ P6：评测套扩到 20 + HOLDOUT 门启用；BLOCK 演练绿

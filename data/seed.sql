@@ -1,6 +1,6 @@
 -- 幻暮 · 种子数据（演示题材：青霄宗 · 废柴觉醒）
 -- 执行顺序：schema.sqlite.sql -> scripts/init-db.py（登记 skills/L1 规则块，算 content_fp）-> 本文件
--- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 + P4-B2b 20 + P4-B3 24 + P4-B4 17 = 129 条（SHOT 70 / ASSET 32 / SCRIPT 23 / EPISODE 4），每条带事故来源与改法模板
+-- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 + P4-B2b 20 + P4-B3 24 + P4-B4 17 + P4-B5 9 = 138 条（SHOT 70 / ASSET 32 / SCRIPT 23 / EPISODE 13），每条带事故来源与改法模板
 
 INSERT OR IGNORE INTO project (id, name, topic, genre, target_sec, budget_credit)
 VALUES (1001, '青霄宗·废柴觉醒', '外门弟子沈青梧受辱后觉醒上古剑脉，三日内逆转宗门大比', '修仙', 60, 600);
@@ -168,6 +168,18 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('EP-SHOT-COUNT-RANGE',    'EPISODE','BLOCK','镜头数 8 或 27 超出可生成范围','12~20 镜'),
  ('EP-HOOK-FIRST-SHOT',     'EPISODE','BLOCK','首镜无钩子划走率高','首镜 3 秒内给冲突/悬念'),
  ('EP-CLIFFHANGER-LAST',    'EPISODE','WARN','尾镜无悬念，续看率低','尾镜留钩子');
+
+-- P4-B5：EPISODE 4→13（2 BLOCK 结构 + 7 WARN 节奏/收尾）
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('EP-TARGET-POS',            'EPISODE','BLOCK','目标时长 0/负/与声明不符','targetSec>0 且 totalSec=targetSec'),
+ ('EP-TRANS-COUNT',           'EPISODE','BLOCK','非首镜缺转场动机，剪辑分支错','转场数=镜数-1'),
+ ('EP-DURATION-BUDGET',       'EPISODE','WARN','单集超 180s 成本与完播失衡','单集 ≤180s'),
+ ('EP-SHOT-DENSITY',          'EPISODE','WARN','镜/秒过密或过疏','FULL 口径 0.15~0.5 镜/秒'),
+ ('EP-SCENE-COVER',           'EPISODE','WARN','整集单场景，空间单调','FULL 口径 ≥2 场景'),
+ ('EP-HOOK-DURATION',         'EPISODE','WARN','开场镜过长钩子迟到','FULL 首镜 ≤6s'),
+ ('EP-LAST-SIZE',             'EPISODE','WARN','大远景收尾情绪散掉','FULL 尾镜不用 ELS/LS'),
+ ('EP-UNIT-DURATION',         'EPISODE','WARN','生成单元超 30s 批渲染超时','单元合计 ≤30s'),
+ ('EP-DLG-SPEAKER-REGISTERED','EPISODE','WARN','说话人未登记 CHR，口型错贴','说话人锚点登记类型 CHR');
 
 -- 任务类型绑定（block_id 由 init-db.py 登记后按编码取）
 INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)

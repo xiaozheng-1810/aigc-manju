@@ -32,7 +32,7 @@ media-gateway (FastAPI :8001, R2)  ·  eval-runner (pytest, R6)
 
 ```powershell
 pwsh -File scripts/env-check.ps1          # 1) 环境自检（8 项全 PASS）
-python scripts/init-db.py                 # 2) 建库：25 张表 + 129 判据 + 8 规则块 + 1 套 14 条评测 + 种子（幂等，旧库自动迁移）
+python scripts/init-db.py                 # 2) 建库：25 张表 + 138 判据 + 8 规则块 + 1 套 14 条评测 + 种子（幂等，旧库自动迁移）
 pwsh -File scripts/fetch-models.ps1       # 3) YuNet/SFace 人脸模型（R4 视觉度量需要；挂代理下载，落 data/models/）
 cd agent-runtime; uv sync; cd ..          # 4) Python 依赖（清华源可选 $env:UV_DEFAULT_INDEX）
 
@@ -60,7 +60,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/runs/<runNo>/gates
 ## 测试
 
 ```powershell
-cd agent-runtime; uv run pytest -q        # Python 344 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效/台词转换层 5/P4-B1~B4 四族判据正反例+夹具守卫
+cd agent-runtime; uv run pytest -q        # Python 355 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效/台词转换层 5/P4 五批 138 判据正反例+夹具守卫+分布验收
 cd control-plane; & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test
                                           # Java 17 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成
 node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线冒烟
@@ -103,7 +103,7 @@ python scripts/mcp-smoke.py               # P3：外部 Agent 经 MCP stdio 一�
 
 - mock 默认（确定性模板 + 固定种子）；文本真接已闭环：`HUANMU_LLM=real`（DeepSeek-V4.1-Flash）、`HUANMU_EVAL_JUDGE=deepseek`（思考模式留档）；即梦媒体通道适配器就绪、真实冒烟待积分充值；key 不入日志。
 - 本机演示 + git，不做公网部署；Docker Compose 二期（本机未装 docker，P1 顺延）。
-- 规模数字（138 判据 / 124 API / 4296 测试 / 28 规则块 / 20 套评测）为二期口径；一期保底 36 判据 / 19 API / 8 规则块 / 1 套 14 条评测。
+- 规模数字（124 API / 4296 测试 / 28 规则块 / 20 套评测）为二期口径；判据 138 条（SHOT70/ASSET32/SCRIPT23/EPISODE13）已于 P4 五批达成；一期保底 19 API / 8 规则块 / 1 套 14 条评测。
 - SQLite 单机单写者；多用户权限二期；MCP server 已实装（P3，`mcp-server/server.py`）。
 - 崩溃钩子 `crashPoint`（run 输入）仅测试用：三点位 halt(93) + flag 闩一次性；生产路径不携带该字段即无影响。
 - 规则块 md 现读热生效；DB 登记指纹滞后时 `GET /api/skills/blocks/{code}` 标 `stale=true`，重跑 `init-db.py` 对齐。

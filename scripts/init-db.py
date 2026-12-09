@@ -231,6 +231,24 @@ def main() -> int:
             "VALUES (?, 'SCRIPT', ?, ?, ?)", (code, sev, inc, fix))
     print("OK  迁移 judge_rule：P4-B4 SCRIPT 17 条（112→129）")
 
+    # 迁移：P4-B5 EPISODE 判据 9 条（129→138，二期目标分布达成）
+    p4b5 = [
+        ("EP-TARGET-POS", "BLOCK", "目标时长 0/负/与声明不符", "targetSec>0 且 totalSec=targetSec"),
+        ("EP-TRANS-COUNT", "BLOCK", "非首镜缺转场动机，剪辑分支错", "转场数=镜数-1"),
+        ("EP-DURATION-BUDGET", "WARN", "单集超 180s 成本与完播失衡", "单集 ≤180s"),
+        ("EP-SHOT-DENSITY", "WARN", "镜/秒过密或过疏", "FULL 口径 0.15~0.5 镜/秒"),
+        ("EP-SCENE-COVER", "WARN", "整集单场景，空间单调", "FULL 口径 ≥2 场景"),
+        ("EP-HOOK-DURATION", "WARN", "开场镜过长钩子迟到", "FULL 首镜 ≤6s"),
+        ("EP-LAST-SIZE", "WARN", "大远景收尾情绪散掉", "FULL 尾镜不用 ELS/LS"),
+        ("EP-UNIT-DURATION", "WARN", "生成单元超 30s 批渲染超时", "单元合计 ≤30s"),
+        ("EP-DLG-SPEAKER-REGISTERED", "WARN", "说话人未登记 CHR，口型错贴", "说话人锚点登记类型 CHR"),
+    ]
+    for code, sev, inc, fix in p4b5:
+        conn.execute(
+            "INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) "
+            "VALUES (?, 'EPISODE', ?, ?, ?)", (code, sev, inc, fix))
+    print("OK  迁移 judge_rule：P4-B5 EPISODE 9 条（129→138）")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:
