@@ -1,6 +1,6 @@
 -- 幻暮 · 种子数据（演示题材：青霄宗 · 废柴觉醒）
 -- 执行顺序：schema.sqlite.sql -> scripts/init-db.py（登记 skills/L1 规则块，算 content_fp）-> 本文件
--- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 + P4-B2b 20 + P4-B3 24 = 112 条（SHOT 70 / ASSET 32 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
+-- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 + P4-B2b 20 + P4-B3 24 + P4-B4 17 = 129 条（SHOT 70 / ASSET 32 / SCRIPT 23 / EPISODE 4），每条带事故来源与改法模板
 
 INSERT OR IGNORE INTO project (id, name, topic, genre, target_sec, budget_credit)
 VALUES (1001, '青霄宗·废柴觉醒', '外门弟子沈青梧受辱后觉醒上古剑脉，三日内逆转宗门大比', '修仙', 60, 600);
@@ -141,6 +141,26 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SCRIPT-DIALOGUE-LEN',    'SCRIPT','BLOCK','单句台词超字幕承载','单句 ≤ 22 字，长句拆短句'),
  ('SCRIPT-NO-META-LEAK',    'SCRIPT','BLOCK','把提示词元数据写进正文','正文不得出现创作指令/元数据'),
  ('SCRIPT-REVERSAL-POSITION','SCRIPT','WARN','反转太早，后段乏力','反转位建议后 1/3');
+
+-- P4-B4：SCRIPT 6→23（10 BLOCK 结构 + 7 WARN 质量）
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('SCRIPT-SCENE-NO-SEQ',      'SCRIPT','BLOCK','场号跳号，分镜配额错场','sceneNo=序位连续 1..N'),
+ ('SCRIPT-SCENE-ANCHOR-FORMAT','SCRIPT','BLOCK','场景锚纯文本，参考检索 miss','统一 @SCN_ 前缀'),
+ ('SCRIPT-CHARS-PREFIX',      'SCRIPT','BLOCK','角色纯文本名字，身份锁失效','chars 非空且全 @CHR_ 锚点'),
+ ('SCRIPT-CHARS-REGISTERED-TYPE','SCRIPT','BLOCK','角色锚登记成 SCN，参考取错','chars 登记类型必须 CHR'),
+ ('SCRIPT-DIALOGUE-SPEAKER-IN-CHARS','SCRIPT','BLOCK','说话人不在场，口型错贴','speaker ∈ 本场 chars'),
+ ('SCRIPT-DIALOGUE-NONEMPTY', 'SCRIPT','BLOCK','台词空串，字幕轨空烧','有 dialogue 必有非空 line'),
+ ('SCRIPT-STATE-NONEMPTY',    'SCRIPT','BLOCK','起止态缺失，首尾帧无提示','起止态非空'),
+ ('SCRIPT-STATE-DIFF',        'SCRIPT','BLOCK','起止态相同，场无信息增量','startState ≠ endState'),
+ ('SCRIPT-HOLDER-KEYS-PRP',   'SCRIPT','BLOCK','账本键纯文本，接续失效','账本键仅 @PRP_ 锚点'),
+ ('SCRIPT-HOLDER-VAL-ENUM',   'SCRIPT','BLOCK','持有者写"手中"，账本无法解析','值仅 @CHR_ 锚点或"地面"'),
+ ('SCRIPT-LOGLINE-LEN',       'SCRIPT','WARN','logline 超 60 字卖点稀释','logline ≤60 字'),
+ ('SCRIPT-TITLE-LEN',         'SCRIPT','WARN','标题空/超 30 字封面放不下','标题非空 ≤30 字'),
+ ('SCRIPT-BEAT-DISTINCT',     'SCRIPT','WARN','两场同节拍，剧情原地踏步','场间节拍互异'),
+ ('SCRIPT-SCENE-COUNT',       'SCRIPT','WARN','场数过少/过多，节奏失衡','2~8 场'),
+ ('SCRIPT-DIALOGUE-COVER',    'SCRIPT','WARN','台词场过半不足，口播失衡','台词场占比 ≥50%'),
+ ('SCRIPT-ACTION-LEN',        'SCRIPT','WARN','场动作超 30 字拆镜爆炸','action ≤30 字'),
+ ('SCRIPT-REVERSAL-LAST-THIRD','SCRIPT','WARN','反转不在后 1/3，后段乏力','反转场位 ≥2N/3');
 
 -- 分集判据 EPISODE 4
 INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES

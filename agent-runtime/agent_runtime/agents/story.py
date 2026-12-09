@@ -2,6 +2,7 @@
 剧本结构：一场一节拍、台词≤22字、全部引用已登记锚点 —— 供分镜编译与判据消费。"""
 from __future__ import annotations
 
+from .. import judge
 from ..envelope import Artifact, JudgeReport, ResultEnvelope, TaskEnvelope
 from ..llm import chat_json
 
@@ -71,6 +72,18 @@ def run(task: TaskEnvelope) -> ResultEnvelope:
         }, task.runNo, key), "outline"
     elif key == "story.script":
         content, art = chat_json("story", "script", SCRIPT, task.runNo, key), "script"
+        report = judge.judge_script(content, int(task.payload.get("projectId", 1001)))
+        blocking = judge.blocking_failed(report)
+        if blocking:
+            return ResultEnvelope(taskId=task.taskId, status="insufficient_evidence",
+                                  error={"code": "SCRIPT_JUDGE_RED",
+                                         "message": "; ".join(f"{i.rule}:{i.detail}" for i in blocking[:5])},
+                                  judgeReport=report)
+        return ResultEnvelope(
+            taskId=task.taskId, status="ok",
+            artifacts=[Artifact(artifactType=art, refUri=f"ref://{art}/{task.runNo}/{key}", content=content)],
+            judgeReport=report,
+        )
     else:
         return ResultEnvelope(taskId=task.taskId, status="failed",
                               error={"code": "UNKNOWN_STEP", "message": key})

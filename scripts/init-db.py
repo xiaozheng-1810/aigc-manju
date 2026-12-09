@@ -205,6 +205,32 @@ def main() -> int:
             "VALUES (?, 'ASSET', ?, ?, ?)", (code, sev, inc, fix))
     print("OK  迁移 judge_rule：P4-B3 ASSET 24 条（88→112）")
 
+    # 迁移：P4-B4 SCRIPT 判据 17 条（112→129）
+    p4b4 = [
+        ("SCRIPT-SCENE-NO-SEQ", "BLOCK", "场号跳号，分镜配额错场", "sceneNo=序位连续 1..N"),
+        ("SCRIPT-SCENE-ANCHOR-FORMAT", "BLOCK", "场景锚纯文本，参考检索 miss", "统一 @SCN_ 前缀"),
+        ("SCRIPT-CHARS-PREFIX", "BLOCK", "角色纯文本名字，身份锁失效", "chars 非空且全 @CHR_ 锚点"),
+        ("SCRIPT-CHARS-REGISTERED-TYPE", "BLOCK", "角色锚登记成 SCN，参考取错", "chars 登记类型必须 CHR"),
+        ("SCRIPT-DIALOGUE-SPEAKER-IN-CHARS", "BLOCK", "说话人不在场，口型错贴", "speaker ∈ 本场 chars"),
+        ("SCRIPT-DIALOGUE-NONEMPTY", "BLOCK", "台词空串，字幕轨空烧", "有 dialogue 必有非空 line"),
+        ("SCRIPT-STATE-NONEMPTY", "BLOCK", "起止态缺失，首尾帧无提示", "起止态非空"),
+        ("SCRIPT-STATE-DIFF", "BLOCK", "起止态相同，场无信息增量", "startState ≠ endState"),
+        ("SCRIPT-HOLDER-KEYS-PRP", "BLOCK", "账本键纯文本，接续失效", "账本键仅 @PRP_ 锚点"),
+        ("SCRIPT-HOLDER-VAL-ENUM", "BLOCK", "持有者写\"手中\"，账本无法解析", "值仅 @CHR_ 锚点或\"地面\""),
+        ("SCRIPT-LOGLINE-LEN", "WARN", "logline 超 60 字卖点稀释", "logline ≤60 字"),
+        ("SCRIPT-TITLE-LEN", "WARN", "标题空/超 30 字封面放不下", "标题非空 ≤30 字"),
+        ("SCRIPT-BEAT-DISTINCT", "WARN", "两场同节拍，剧情原地踏步", "场间节拍互异"),
+        ("SCRIPT-SCENE-COUNT", "WARN", "场数过少/过多，节奏失衡", "2~8 场"),
+        ("SCRIPT-DIALOGUE-COVER", "WARN", "台词场过半不足，口播失衡", "台词场占比 ≥50%"),
+        ("SCRIPT-ACTION-LEN", "WARN", "场动作超 30 字拆镜爆炸", "action ≤30 字"),
+        ("SCRIPT-REVERSAL-LAST-THIRD", "WARN", "反转不在后 1/3，后段乏力", "反转场位 ≥2N/3"),
+    ]
+    for code, sev, inc, fix in p4b4:
+        conn.execute(
+            "INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) "
+            "VALUES (?, 'SCRIPT', ?, ?, ?)", (code, sev, inc, fix))
+    print("OK  迁移 judge_rule：P4-B4 SCRIPT 17 条（112→129）")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:

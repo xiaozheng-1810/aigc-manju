@@ -73,6 +73,8 @@ def chat_json(task_type: str, prompt_key: str, template: dict[str, Any], *seed_p
         user = (f"task_type={task_type} prompt_key={prompt_key}\n"
                 "按下面 JSON 结构生成正式内容：字段名、类型与约束必须一致，示例值仅作结构参考，"
                 "硬约束：dialogue.line 每句≤22字（含标点），不得超；"
+                "scenes 的 sceneNo 从 1 连续；每场 beat 为单一节拍词；startState 与 endState 不得相同；"
+                "dialogue.speaker 必须在该场 chars 列表内；propHolder 值仅 @CHR_ 锚点或\"地面\"；"
                 "内容须符合修仙漫剧语境与字段语义：\n" + json.dumps(template, ensure_ascii=False))
         last: Exception | None = None
         for _ in range(2):

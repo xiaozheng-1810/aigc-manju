@@ -5,6 +5,7 @@ WARN 级失败不阻塞（status 仍 ok），但逐条上报。
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Callable
 
@@ -855,6 +856,212 @@ def judge_assets(project_id: int) -> JudgeReport:
     return JudgeReport(total=len(items), failed=len(failed), items=items)
 
 
+# ---------- P4-B4：SCRIPT 6→23（10 BLOCK 结构 + 7 WARN 质量） ----------
+
+SCRIPT_ONCE = {"SCRIPT-LOGLINE-LEN", "SCRIPT-TITLE-LEN", "SCRIPT-BEAT-DISTINCT", "SCRIPT-SCENE-COUNT",
+               "SCRIPT-DIALOGUE-COVER", "SCRIPT-REVERSAL-POSITION", "SCRIPT-REVERSAL-LAST-THIRD"}
+
+
+class SCtx:
+    def __init__(self, script: dict, registered: dict[str, str]):
+        self.script = script
+        self.scenes = script.get("scenes", [])
+        self.registered = registered
+
+
+def s_scene_no_seq(c: SCtx, s: dict) -> tuple[bool, str]:
+    idx = next((i for i, x in enumerate(c.scenes) if x.get("sceneNo") == s["sceneNo"]), -1)
+    ok = s["sceneNo"] == idx + 1
+    return ok, f"场号 {s['sceneNo']} / 序位 {idx + 1}"
+
+
+def s_scene_anchor(c: SCtx, s: dict) -> tuple[bool, str]:
+    a = s.get("sceneAnchor", "")
+    ok = bool(a) and c.registered.get(a) == "SCN"
+    return ok, f"场景锚 {a or '缺'}"
+
+
+def s_scene_anchor_format(c: SCtx, s: dict) -> tuple[bool, str]:
+    v = s.get("sceneAnchor", "")
+    return v.startswith("@SCN_"), v or "缺场景锚"
+
+
+def s_chars_prefix(c: SCtx, s: dict) -> tuple[bool, str]:
+    chars = s.get("chars", [])
+    ok = bool(chars) and all(str(a).startswith("@CHR_") for a in chars)
+    return ok, f"角色 {len(chars)} 个"
+
+
+def s_char_registered(c: SCtx, s: dict) -> tuple[bool, str]:
+    refs = [*s.get("chars", []), (s.get("dialogue") or {}).get("speaker"),
+            *s.get("propHolder", {}).values()]
+    missing = [a for a in refs if isinstance(a, str) and a.startswith("@") and a not in c.registered]
+    return not missing, ",".join(missing) or "引用均已登记"
+
+
+def s_chars_registered_type(c: SCtx, s: dict) -> tuple[bool, str]:
+    bad = [a for a in s.get("chars", []) if c.registered.get(a) != "CHR"]
+    return not bad, ",".join(bad) or "角色锚类型 CHR"
+
+
+def s_one_beat(c: SCtx, s: dict) -> tuple[bool, str]:
+    b = s.get("beat", "")
+    ok = bool(b) and "、" not in b and "+" not in b
+    return ok, f"节拍 {b or '缺'}"
+
+
+def s_dialogue_len(c: SCtx, s: dict) -> tuple[bool, str]:
+    d = s.get("dialogue")
+    if not d:
+        return True, "本场无台词"
+    n = len(d.get("line", ""))
+    return n <= 22, f"台词 {n} 字"
+
+
+def s_speaker_in_chars(c: SCtx, s: dict) -> tuple[bool, str]:
+    d = s.get("dialogue")
+    if not d:
+        return True, "本场无台词"
+    ok = d.get("speaker") in s.get("chars", [])
+    return ok, f"说话人 {d.get('speaker')}"
+
+
+def s_dialogue_nonempty(c: SCtx, s: dict) -> tuple[bool, str]:
+    d = s.get("dialogue")
+    if not d:
+        return True, "本场无台词"
+    ok = bool(str(d.get("line", "")).strip())
+    return ok, "台词非空" if ok else "台词空串"
+
+
+def s_state_nonempty(c: SCtx, s: dict) -> tuple[bool, str]:
+    ok = bool((s.get("startState") or "").strip()) and bool((s.get("endState") or "").strip())
+    return ok, "起止态齐备" if ok else "缺起止态"
+
+
+def s_state_diff(c: SCtx, s: dict) -> tuple[bool, str]:
+    a, b = s.get("startState", ""), s.get("endState", "")
+    ok = bool(a) and bool(b) and a != b
+    return ok, "起止态有变化" if ok else "起止态相同"
+
+
+def s_holder_keys_prp(c: SCtx, s: dict) -> tuple[bool, str]:
+    bad = [k for k in s.get("propHolder", {}) if not str(k).startswith("@PRP_")]
+    return not bad, ",".join(bad) or "道具键格式合规"
+
+
+def s_holder_val_enum(c: SCtx, s: dict) -> tuple[bool, str]:
+    bad = [v for v in s.get("propHolder", {}).values()
+           if not (str(v).startswith("@CHR_") or v == "地面")]
+    return not bad, ",".join(bad) or "持有者取值合规"
+
+
+def s_action_len(c: SCtx, s: dict) -> tuple[bool, str]:
+    n = len(s.get("action", ""))
+    return n <= 30, f"动作 {n} 字"
+
+
+def s_no_meta_leak(c: SCtx, s: dict) -> tuple[bool, str]:
+    text = json.dumps(c.script, ensure_ascii=False)
+    bad = [w for w in ("提示词", "prompt", "Prompt", "模型指令", "system:") if w in text]
+    return not bad, ",".join(bad) or "无元数据泄漏"
+
+
+def s_logline_len(c: SCtx, s: dict) -> tuple[bool, str]:
+    n = len(c.script.get("logline", ""))
+    return n <= 60, f"logline {n} 字"
+
+
+def s_title_len(c: SCtx, s: dict) -> tuple[bool, str]:
+    t = c.script.get("title", "")
+    ok = bool(t.strip()) and len(t) <= 30
+    return ok, f"标题 {len(t)} 字"
+
+
+def s_beat_distinct(c: SCtx, s: dict) -> tuple[bool, str]:
+    beats = [x.get("beat") for x in c.scenes]
+    ok = len(set(beats)) == len(beats)
+    return ok, f"节拍 {len(set(beats))}/{len(beats)} 互异"
+
+
+def s_scene_count(c: SCtx, s: dict) -> tuple[bool, str]:
+    n = len(c.scenes)
+    return 2 <= n <= 8, f"{n} 场"
+
+
+def s_dialogue_cover(c: SCtx, s: dict) -> tuple[bool, str]:
+    if not c.scenes:
+        return True, "无场"
+    r = sum(1 for x in c.scenes if x.get("dialogue")) / len(c.scenes)
+    return r >= 0.5, f"台词场占比 {r:.0%}"
+
+
+def s_reversal_position(c: SCtx, s: dict) -> tuple[bool, str]:
+    n = len(c.scenes)
+    if n < 3:
+        return True, "场数少不评反转位"
+    last = c.scenes[-1]
+    ok = any(w in (last.get("beat", "") + last.get("action", "")) for w in ("打脸", "反转", "夺回", "击落", "觉醒"))
+    return ok, f"末场「{last.get('beat')}」"
+
+
+def s_reversal_last_third(c: SCtx, s: dict) -> tuple[bool, str]:
+    n = len(c.scenes)
+    if n < 3:
+        return True, "场数少不评"
+    hits = [i for i, x in enumerate(c.scenes)
+            if any(w in (x.get("beat", "") + x.get("action", "")) for w in ("打脸", "反转", "夺回", "击落"))]
+    ok = bool(hits) and max(hits) >= (2 * n) // 3
+    return ok, f"反转位 {max(hits) + 1 if hits else '无'}/{n}"
+
+
+SCRIPT_EVALUATORS: dict[str, Callable[[SCtx, dict], tuple[bool, str]]] = {
+    "SCRIPT-SCENE-ANCHOR": s_scene_anchor,
+    "SCRIPT-CHAR-REGISTERED": s_char_registered,
+    "SCRIPT-ONE-BEAT-PER-SCENE": s_one_beat,
+    "SCRIPT-DIALOGUE-LEN": s_dialogue_len,
+    "SCRIPT-NO-META-LEAK": s_no_meta_leak,
+    "SCRIPT-REVERSAL-POSITION": s_reversal_position,
+    "SCRIPT-SCENE-NO-SEQ": s_scene_no_seq,
+    "SCRIPT-SCENE-ANCHOR-FORMAT": s_scene_anchor_format,
+    "SCRIPT-CHARS-PREFIX": s_chars_prefix,
+    "SCRIPT-CHARS-REGISTERED-TYPE": s_chars_registered_type,
+    "SCRIPT-DIALOGUE-SPEAKER-IN-CHARS": s_speaker_in_chars,
+    "SCRIPT-DIALOGUE-NONEMPTY": s_dialogue_nonempty,
+    "SCRIPT-STATE-NONEMPTY": s_state_nonempty,
+    "SCRIPT-STATE-DIFF": s_state_diff,
+    "SCRIPT-HOLDER-KEYS-PRP": s_holder_keys_prp,
+    "SCRIPT-HOLDER-VAL-ENUM": s_holder_val_enum,
+    "SCRIPT-ACTION-LEN": s_action_len,
+    "SCRIPT-LOGLINE-LEN": s_logline_len,
+    "SCRIPT-TITLE-LEN": s_title_len,
+    "SCRIPT-BEAT-DISTINCT": s_beat_distinct,
+    "SCRIPT-SCENE-COUNT": s_scene_count,
+    "SCRIPT-DIALOGUE-COVER": s_dialogue_cover,
+    "SCRIPT-REVERSAL-LAST-THIRD": s_reversal_last_third,
+}
+
+
+def judge_script(script: dict, project_id: int) -> JudgeReport:
+    registered = {a["anchor_code"]: a["anchor_type"] for a in db.anchors(project_id)}
+    ctx = SCtx(script, registered)
+    items: list[JudgeItem] = []
+    for rule in db.judge_rules(["SCRIPT"]):
+        code = rule["rule_code"]
+        ev = SCRIPT_EVALUATORS.get(code)
+        targets = [None] if code in SCRIPT_ONCE else ctx.scenes
+        for s in targets:
+            if ev is None:
+                items.append(JudgeItem(rule=code, shotNo=None, passed=False,
+                                       detail="缺证据：剧本族无求值器（fail-closed）", fix=rule["fix_hint"] or ""))
+                continue
+            ok, detail = ev(ctx, s) if s else ev(ctx, {})
+            items.append(JudgeItem(rule=code, shotNo=None, passed=ok,
+                                   detail=detail, fix="" if ok else (rule["fix_hint"] or "")))
+    failed = [i for i in items if not i.passed]
+    return JudgeReport(total=len(items), failed=len(failed), items=items)
+
+
 EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
     "SHOT-ONE-ACTION": r_one_action,
     "SHOT-ADJ-DUP-ACTION": r_adj_dup,
@@ -980,5 +1187,8 @@ def blocking_failed(report: JudgeReport) -> list[JudgeItem]:
                   "SHOT-MS-RATIO", "SHOT-DURATION-SPREAD", "SHOT-SCENE-CONTIGUOUS",
                   "ASSET-SPEC-LEN", "ASSET-LOCK-LEN", "ASSET-CHR-SPEC-OUTFIT", "ASSET-SCN-SPEC-LIGHT",
                   "ASSET-LOCK-MARKS", "ASSET-LOCK-HAIR", "ASSET-SPEC-NO-META", "ASSET-SPEC-DISTINCT",
-                  "ASSET-ANCHOR-COUNT-MIN", "ASSET-TRIVIEW-VIEW-ENUM"}
+                  "ASSET-ANCHOR-COUNT-MIN", "ASSET-TRIVIEW-VIEW-ENUM",
+                  "SCRIPT-REVERSAL-POSITION", "SCRIPT-LOGLINE-LEN", "SCRIPT-TITLE-LEN",
+                  "SCRIPT-BEAT-DISTINCT", "SCRIPT-SCENE-COUNT", "SCRIPT-DIALOGUE-COVER",
+                  "SCRIPT-ACTION-LEN", "SCRIPT-REVERSAL-LAST-THIRD"}
     return [i for i in report.items if not i.passed and i.rule not in warn_codes]
