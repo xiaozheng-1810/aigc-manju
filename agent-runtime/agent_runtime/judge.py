@@ -593,6 +593,268 @@ def r_scene_contiguous(c: Ctx, s: dict) -> tuple[bool, str]:
     return True, "场景块连续"
 
 
+# ---------- P4-B3：ASSET 8→32（登记期 DB 判据；三视图/身份度量按证据存在性分阶段求值） ----------
+
+COS_THRESHOLD = 0.363   # 与 media-gateway vision.COS_THRESHOLD 同步（SFace 同人余弦）
+ASSET_CONTINUITY_SB = ASSET_CONTINUITY   # sb 侧三条仍在 board judge 求值
+ASSET_ONCE = {"ASSET-CHR-EXISTS", "ASSET-SCN-EXISTS", "ASSET-ANCHOR-COUNT-MIN",
+              "ASSET-TRIVIEW-ANCHOR-ACTIVE", "ASSET-FACE-COS-THRESH", "ASSET-NO-FACE-UNVERIFIED",
+              "ASSET-OUTFIT-CONT"}
+ASSET_STAGE_GATED = {"ASSET-CHR-TRIVIEW", "ASSET-TRIVIEW-REF-NONEMPTY", "ASSET-TRIVIEW-REF-PATH",
+                     "ASSET-REF-ONLY-CHR", "ASSET-TRIVIEW-ANCHOR-ACTIVE",
+                     "ASSET-TRIVIEW-VIEW-ENUM"}          # 无参考图=三视图未出，R4 复判
+ASSET_IDENTITY_GATED = {"ASSET-FACE-COS-THRESH", "ASSET-NO-FACE-UNVERIFIED", "ASSET-OUTFIT-CONT"}
+PREFIX = {"CHR": "@CHR_", "SCN": "@SCN_", "PRP": "@PRP_"}
+
+
+class ACtx:
+    def __init__(self, snap: dict):
+        self.anchors = snap["anchors"]
+        self.refs = snap["refs"]
+        self.identity = snap["identity"]
+
+    def refs_of(self, a: dict) -> list[dict]:
+        return [r for r in self.refs if r["anchor_id"] == a["id"]]
+
+
+def _lock_json(a: dict) -> dict | None:
+    import json
+    try:
+        v = json.loads(a.get("identity_lock") or "")
+        return v if isinstance(v, dict) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def a_type_enum(c: ACtx, a: dict) -> tuple[bool, str]:
+    return a["anchor_type"] in PREFIX, a["anchor_type"]
+
+
+def a_prefix_match(c: ACtx, a: dict) -> tuple[bool, str]:
+    ok = a["anchor_code"].startswith(PREFIX.get(a["anchor_type"], "@XXX_"))
+    return ok, a["anchor_code"]
+
+
+def a_code_no_ws(c: ACtx, a: dict) -> tuple[bool, str]:
+    ok = not any(ch.isspace() for ch in a["anchor_code"])
+    return ok, a["anchor_code"]
+
+
+def a_code_unique(c: ACtx, a: dict) -> tuple[bool, str]:
+    n = sum(1 for x in c.anchors if x["anchor_code"] == a["anchor_code"])
+    return n == 1, f"{a['anchor_code']} 登记 {n} 次"
+
+
+def a_spec_nonempty(c: ACtx, a: dict) -> tuple[bool, str]:
+    ok = bool((a.get("spec_text") or "").strip())
+    return ok, a["anchor_code"]
+
+
+def a_spec_trim(c: ACtx, a: dict) -> tuple[bool, str]:
+    s = a.get("spec_text") or ""
+    return s == s.strip(), a["anchor_code"]
+
+
+def a_no_placeholder(c: ACtx, a: dict) -> tuple[bool, str]:
+    text = (a.get("spec_text") or "") + (a.get("identity_lock") or "")
+    bad = [w for w in ("待定", "TODO", "占位") if w in text]
+    return not bad, ",".join(bad) or a["anchor_code"]
+
+
+def a_chr_triview(c: ACtx, a: dict) -> tuple[bool, str]:
+    if a["anchor_type"] != "CHR":
+        return True, "非角色不评三视图"
+    views = {r["view"] for r in c.refs_of(a)}
+    ok = views == {"FRONT", "SIDE", "BACK"}
+    return ok, f"{a['anchor_code']} 视图 {sorted(views)}"
+
+
+def a_identity_lock(c: ACtx, a: dict) -> tuple[bool, str]:
+    if a["anchor_type"] != "CHR":
+        return True, "非角色不评身份锁"
+    ok = bool((a.get("identity_lock") or "").strip()) and a.get("lock_enabled") == 1
+    return ok, f"{a['anchor_code']} 锁 {'开' if ok else '缺/关'}"
+
+
+def a_triview_ref_nonempty(c: ACtx, a: dict) -> tuple[bool, str]:
+    bad = [r["view"] for r in c.refs_of(a) if not (r.get("image_ref") or "").strip()]
+    return not bad, ",".join(bad) or "参考图引用非空"
+
+
+def a_triview_ref_path(c: ACtx, a: dict) -> tuple[bool, str]:
+    bad = [r["view"] for r in c.refs_of(a)
+           if "/" not in (r.get("image_ref") or "") or any(ch.isspace() for ch in r.get("image_ref") or "")]
+    return not bad, ",".join(bad) or "参考图路径合规"
+
+
+def a_ref_only_chr(c: ACtx, a: dict) -> tuple[bool, str]:
+    if a["anchor_type"] == "CHR":
+        return True, "角色允许参考图"
+    ok = not c.refs_of(a)
+    return ok, f"{a['anchor_code']} 非角色带参考图" if not ok else "非角色无参考图"
+
+
+def a_scn_prp_lock_off(c: ACtx, a: dict) -> tuple[bool, str]:
+    if a["anchor_type"] == "CHR":
+        return True, "角色锁另评"
+    ok = a.get("lock_enabled") == 0
+    return ok, f"{a['anchor_code']} 非角色锁应关" if not ok else "非角色锁关"
+
+
+def a_triview_anchor_active(c: ACtx, a: dict) -> tuple[bool, str]:
+    ids = {x["id"] for x in c.anchors}
+    bad = [r["id"] for r in c.refs if r["anchor_id"] not in ids]
+    return not bad, f"孤儿参考图 {bad}" if bad else "参考图均挂活跃锚点"
+
+
+def a_chr_exists(c: ACtx, a: dict) -> tuple[bool, str]:
+    n = sum(1 for x in c.anchors if x["anchor_type"] == "CHR")
+    return n >= 1, f"CHR {n} 个"
+
+
+def a_scn_exists(c: ACtx, a: dict) -> tuple[bool, str]:
+    n = sum(1 for x in c.anchors if x["anchor_type"] == "SCN")
+    return n >= 1, f"SCN {n} 个"
+
+
+def a_spec_len(c: ACtx, a: dict) -> tuple[bool, str]:
+    n = len(a.get("spec_text") or "")
+    return n <= 200, f"spec {n} 字"
+
+
+def a_lock_len(c: ACtx, a: dict) -> tuple[bool, str]:
+    n = len(a.get("identity_lock") or "")
+    return n <= 200, f"lock {n} 字"
+
+
+def a_chr_spec_outfit(c: ACtx, a: dict) -> tuple[bool, str]:
+    s = a.get("spec_text") or ""
+    if a["anchor_type"] != "CHR" or len(s) <= 20:
+        return True, "非角色/登记简spec不评服装"
+    ok = any(w in s for w in ("袍", "衣", "衫", "裙"))
+    return ok, "spec 含服装描述" if ok else "spec 缺服装描述"
+
+
+def a_scn_spec_light(c: ACtx, a: dict) -> tuple[bool, str]:
+    s = a.get("spec_text") or ""
+    if a["anchor_type"] != "SCN" or len(s) <= 20:
+        return True, "非场景/登记简spec不评光源"
+    return "光" in s, "spec 含光源描述" if "光" in s else "spec 缺光源描述"
+
+
+def a_lock_marks(c: ACtx, a: dict) -> tuple[bool, str]:
+    v = _lock_json(a)
+    if v is None:
+        return True, "文本锁（登记口径）不评 marks"
+    ok = bool(v.get("marks"))
+    return ok, "marks 非空" if ok else "marks 空"
+
+
+def a_lock_hair(c: ACtx, a: dict) -> tuple[bool, str]:
+    v = _lock_json(a)
+    if v is None:
+        return True, "文本锁（登记口径）不评 hair"
+    ok = bool(str(v.get("hair") or "").strip())
+    return ok, "hair 非空" if ok else "hair 空"
+
+
+def a_spec_no_meta(c: ACtx, a: dict) -> tuple[bool, str]:
+    s = a.get("spec_text") or ""
+    bad = [w for w in ("提示词", "prompt", "Prompt", "模型指令") if w in s]
+    return not bad, ",".join(bad) or "spec 无元数据泄漏"
+
+
+def a_spec_distinct(c: ACtx, a: dict) -> tuple[bool, str]:
+    n = sum(1 for x in c.anchors if (x.get("spec_text") or "") == (a.get("spec_text") or ""))
+    return n == 1, f"spec 重复 {n} 份"
+
+
+def a_count_min(c: ACtx, a: dict) -> tuple[bool, str]:
+    n = len(c.anchors)
+    return n >= 5, f"锚点 {n} 个"
+
+
+def a_view_enum(c: ACtx, a: dict) -> tuple[bool, str]:
+    bad = [r["view"] for r in c.refs_of(a) if r["view"] not in {"FRONT", "SIDE", "BACK"}]
+    return not bad, ",".join(bad) or "视图枚举合规"
+
+
+def a_face_cos(c: ACtx, a: dict) -> tuple[bool, str]:
+    bad = [r["shot_id"] for r in c.identity
+           if r["face_found"] == 1 and (r["cos_sim"] is None or r["cos_sim"] < COS_THRESHOLD)]
+    return not bad, f"低分镜 {bad}" if bad else f"有脸镜余弦均 ≥{COS_THRESHOLD}"
+
+
+def a_no_face_unverified(c: ACtx, a: dict) -> tuple[bool, str]:
+    bad = [r["shot_id"] for r in c.identity if r["face_found"] == 0 and r["passed"] == 1]
+    return not bad, f"无脸假通过 {bad}" if bad else "无脸均不假通过"
+
+
+def a_outfit_cont(c: ACtx, a: dict) -> tuple[bool, str]:
+    bad = [r["shot_id"] for r in c.identity
+           if r["vlm_verdict"] not in (None, "PASS", "RED", "UNVERIFIED", "MISMATCH")]
+    return not bad, f"复核野值 {bad}" if bad else "复核结论枚举合规"
+
+
+ASSET_EVALUATORS: dict[str, Callable[[ACtx, dict], tuple[bool, str]]] = {
+    "ASSET-CHR-TRIVIEW": a_chr_triview,
+    "ASSET-IDENTITY-LOCK": a_identity_lock,
+    "ASSET-ANCHOR-TYPE-ENUM": a_type_enum,
+    "ASSET-ANCHOR-PREFIX-MATCH": a_prefix_match,
+    "ASSET-ANCHOR-CODE-NO-WS": a_code_no_ws,
+    "ASSET-ANCHOR-CODE-UNIQUE": a_code_unique,
+    "ASSET-SPEC-NONEMPTY": a_spec_nonempty,
+    "ASSET-SPEC-TRIM": a_spec_trim,
+    "ASSET-NO-PLACEHOLDER": a_no_placeholder,
+    "ASSET-TRIVIEW-REF-NONEMPTY": a_triview_ref_nonempty,
+    "ASSET-TRIVIEW-REF-PATH": a_triview_ref_path,
+    "ASSET-REF-ONLY-CHR": a_ref_only_chr,
+    "ASSET-SCN-PRP-LOCK-OFF": a_scn_prp_lock_off,
+    "ASSET-TRIVIEW-ANCHOR-ACTIVE": a_triview_anchor_active,
+    "ASSET-CHR-EXISTS": a_chr_exists,
+    "ASSET-SCN-EXISTS": a_scn_exists,
+    "ASSET-SPEC-LEN": a_spec_len,
+    "ASSET-LOCK-LEN": a_lock_len,
+    "ASSET-CHR-SPEC-OUTFIT": a_chr_spec_outfit,
+    "ASSET-SCN-SPEC-LIGHT": a_scn_spec_light,
+    "ASSET-LOCK-MARKS": a_lock_marks,
+    "ASSET-LOCK-HAIR": a_lock_hair,
+    "ASSET-SPEC-NO-META": a_spec_no_meta,
+    "ASSET-SPEC-DISTINCT": a_spec_distinct,
+    "ASSET-ANCHOR-COUNT-MIN": a_count_min,
+    "ASSET-TRIVIEW-VIEW-ENUM": a_view_enum,
+    "ASSET-FACE-COS-THRESH": a_face_cos,
+    "ASSET-NO-FACE-UNVERIFIED": a_no_face_unverified,
+    "ASSET-OUTFIT-CONT": a_outfit_cont,
+}
+
+
+def judge_assets(project_id: int) -> JudgeReport:
+    """资产族判据（登记期 + 证据存在时的三视图/身份度量）。sb 接续三条不在此重复。"""
+    snap = db.asset_snapshot(project_id)
+    ctx = ACtx(snap)
+    rules = [r for r in db.judge_rules(["ASSET"]) if r["rule_code"] not in ASSET_CONTINUITY_SB]
+    items: list[JudgeItem] = []
+    for rule in rules:
+        code = rule["rule_code"]
+        if code in ASSET_STAGE_GATED and not ctx.refs:
+            continue                      # 三视图未出：R4 出图后复判
+        if code in ASSET_IDENTITY_GATED and not ctx.identity:
+            continue                      # 身份度量未跑：media.identity 后复判
+        ev = ASSET_EVALUATORS.get(code)
+        targets = [None] if code in ASSET_ONCE else ctx.anchors
+        for a in targets:
+            if ev is None:
+                items.append(JudgeItem(rule=code, shotNo=None, passed=False,
+                                       detail="缺证据：资产族无求值器（fail-closed）", fix=rule["fix_hint"] or ""))
+                continue
+            ok, detail = ev(ctx, a) if a else ev(ctx, {})
+            items.append(JudgeItem(rule=code, shotNo=None, passed=ok,
+                                   detail=detail, fix="" if ok else (rule["fix_hint"] or "")))
+    failed = [i for i in items if not i.passed]
+    return JudgeReport(total=len(items), failed=len(failed), items=items)
+
+
 EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
     "SHOT-ONE-ACTION": r_one_action,
     "SHOT-ADJ-DUP-ACTION": r_adj_dup,
@@ -715,5 +977,8 @@ def blocking_failed(report: JudgeReport) -> list[JudgeItem]:
                   "SHOT-DURATION-MEAN", "SHOT-CAM-MIX",
                   "SHOT-SCENE-BALANCE", "SHOT-OPEN-SIZE", "SHOT-CLOSE-NOT-ELS", "SHOT-PUSHIN-MOTIVE",
                   "SHOT-CU-SUBJECT-SINGLE", "SHOT-NO-ADJ-SAME-CAM", "SHOT-TRANS-EMO-RATIO",
-                  "SHOT-MS-RATIO", "SHOT-DURATION-SPREAD", "SHOT-SCENE-CONTIGUOUS"}
+                  "SHOT-MS-RATIO", "SHOT-DURATION-SPREAD", "SHOT-SCENE-CONTIGUOUS",
+                  "ASSET-SPEC-LEN", "ASSET-LOCK-LEN", "ASSET-CHR-SPEC-OUTFIT", "ASSET-SCN-SPEC-LIGHT",
+                  "ASSET-LOCK-MARKS", "ASSET-LOCK-HAIR", "ASSET-SPEC-NO-META", "ASSET-SPEC-DISTINCT",
+                  "ASSET-ANCHOR-COUNT-MIN", "ASSET-TRIVIEW-VIEW-ENUM"}
     return [i for i in report.items if not i.passed and i.rule not in warn_codes]

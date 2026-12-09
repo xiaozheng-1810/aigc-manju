@@ -172,6 +172,39 @@ def main() -> int:
     conn.execute("UPDATE judge_rule SET incident_ref='同场同机位同景别相邻，跳切感', fix_hint='FULL 口径同场相邻镜机位或景别须变化' "
                  "WHERE rule_code='SHOT-NO-ADJ-SAME-CAM'")
 
+    # 迁移：P4-B3 ASSET 判据 24 条（88→112）
+    p4b3 = [
+        ("ASSET-ANCHOR-TYPE-ENUM", "BLOCK", "锚点类型野值，参考检索分支错", "类型仅 CHR/SCN/PRP"),
+        ("ASSET-ANCHOR-PREFIX-MATCH", "BLOCK", "类型与锚点前缀错配，身份锁取错图", "前缀与类型一致 @CHR_/@SCN_/@PRP_"),
+        ("ASSET-ANCHOR-CODE-NO-WS", "BLOCK", "锚点带空格，提示词注入断锚", "锚点无空白字符"),
+        ("ASSET-ANCHOR-CODE-UNIQUE", "BLOCK", "同码重复登记，参考图权重翻倍", "项目内锚点码唯一"),
+        ("ASSET-SPEC-NONEMPTY", "BLOCK", "spec 空串，出图无主体描述", "spec 非空"),
+        ("ASSET-SPEC-TRIM", "BLOCK", "spec 首尾空白，指纹对齐漂移", "spec 去首尾空白"),
+        ("ASSET-NO-PLACEHOLDER", "BLOCK", "spec/锁留\"待定\"占位流到出图", "不得含 待定/TODO/占位"),
+        ("ASSET-TRIVIEW-REF-NONEMPTY", "BLOCK", "参考图引用空串，身份度量取空图", "image_ref 非空"),
+        ("ASSET-TRIVIEW-REF-PATH", "BLOCK", "参考图引用非路径，读图失败", "image_ref 为含 / 的无空白路径"),
+        ("ASSET-REF-ONLY-CHR", "BLOCK", "场景/道具挂人脸视图，度量错贴", "参考图仅挂 CHR 锚点"),
+        ("ASSET-SCN-PRP-LOCK-OFF", "BLOCK", "非角色开锁，身份度量空转", "SCN/PRP lock_enabled=0"),
+        ("ASSET-TRIVIEW-ANCHOR-ACTIVE", "BLOCK", "参考图挂已删锚点，孤儿图误用", "参考图均挂活跃锚点"),
+        ("ASSET-CHR-EXISTS", "BLOCK", "项目无角色锚点，出图无主体", "至少 1 个 CHR"),
+        ("ASSET-SCN-EXISTS", "BLOCK", "项目无场景锚点，空间无参考", "至少 1 个 SCN"),
+        ("ASSET-SPEC-LEN", "WARN", "spec 超 200 字注意力分散", "spec ≤200 字"),
+        ("ASSET-LOCK-LEN", "WARN", "身份锁超 200 字注入稀释", "lock ≤200 字"),
+        ("ASSET-CHR-SPEC-OUTFIT", "WARN", "角色 spec 缺服装，跨镜换装", "长 spec 含 袍/衣/衫/裙"),
+        ("ASSET-SCN-SPEC-LIGHT", "WARN", "场景 spec 缺光源，光向跳变", "长 spec 含光源描述"),
+        ("ASSET-LOCK-MARKS", "WARN", "JSON 锁 marks 空，标志特征丢失", "marks 非空列表"),
+        ("ASSET-LOCK-HAIR", "WARN", "JSON 锁 hair 空，发型漂移", "hair 非空"),
+        ("ASSET-SPEC-NO-META", "WARN", "spec 泄漏提示词元数据", "spec 不得含 提示词/prompt/模型指令"),
+        ("ASSET-SPEC-DISTINCT", "WARN", "两锚点同 spec，主体混淆", "spec 项目内互异"),
+        ("ASSET-ANCHOR-COUNT-MIN", "WARN", "锚点过少，世界不完整", "活跃锚点 ≥5"),
+        ("ASSET-TRIVIEW-VIEW-ENUM", "WARN", "视图野值，三视图检索 miss", "视图仅 FRONT/SIDE/BACK"),
+    ]
+    for code, sev, inc, fix in p4b3:
+        conn.execute(
+            "INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) "
+            "VALUES (?, 'ASSET', ?, ?, ?)", (code, sev, inc, fix))
+    print("OK  迁移 judge_rule：P4-B3 ASSET 24 条（88→112）")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:

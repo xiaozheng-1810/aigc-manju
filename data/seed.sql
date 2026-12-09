@@ -1,6 +1,6 @@
 -- 幻暮 · 种子数据（演示题材：青霄宗 · 废柴觉醒）
 -- 执行顺序：schema.sqlite.sql -> scripts/init-db.py（登记 skills/L1 规则块，算 content_fp）-> 本文件
--- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 + P4-B2b 20 = 88 条（SHOT 70 / ASSET 8 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
+-- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 + P4-B2b 20 + P4-B3 24 = 112 条（SHOT 70 / ASSET 32 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
 
 INSERT OR IGNORE INTO project (id, name, topic, genre, target_sec, budget_credit)
 VALUES (1001, '青霄宗·废柴觉醒', '外门弟子沈青梧受辱后觉醒上古剑脉，三日内逆转宗门大比', '修仙', 60, 600);
@@ -105,6 +105,33 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('ASSET-NO-FACE-UNVERIFIED','ASSET','BLOCK','检不出脸被误判通过','无脸走"无法验证"分支，不得假通过'),
  ('ASSET-OUTFIT-CONT',      'ASSET','BLOCK','跨镜换装','服装纳入身份锁与 VLM 复核'),
  ('ASSET-LIGHT-CONT',       'ASSET','WARN','跨镜光向跳变','命名光源跨镜延续');
+
+-- P4-B3：ASSET 8→32（14 BLOCK 登记卫生 + 10 WARN 登记质量）
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('ASSET-ANCHOR-TYPE-ENUM',   'ASSET','BLOCK','锚点类型野值，参考检索分支错','类型仅 CHR/SCN/PRP'),
+ ('ASSET-ANCHOR-PREFIX-MATCH','ASSET','BLOCK','类型与锚点前缀错配，身份锁取错图','前缀与类型一致 @CHR_/@SCN_/@PRP_'),
+ ('ASSET-ANCHOR-CODE-NO-WS',  'ASSET','BLOCK','锚点带空格，提示词注入断锚','锚点无空白字符'),
+ ('ASSET-ANCHOR-CODE-UNIQUE', 'ASSET','BLOCK','同码重复登记，参考图权重翻倍','项目内锚点码唯一'),
+ ('ASSET-SPEC-NONEMPTY',      'ASSET','BLOCK','spec 空串，出图无主体描述','spec 非空'),
+ ('ASSET-SPEC-TRIM',          'ASSET','BLOCK','spec 首尾空白，指纹对齐漂移','spec 去首尾空白'),
+ ('ASSET-NO-PLACEHOLDER',     'ASSET','BLOCK','spec/锁留"待定"占位流到出图','不得含 待定/TODO/占位'),
+ ('ASSET-TRIVIEW-REF-NONEMPTY','ASSET','BLOCK','参考图引用空串，身份度量取空图','image_ref 非空'),
+ ('ASSET-TRIVIEW-REF-PATH',   'ASSET','BLOCK','参考图引用非路径，读图失败','image_ref 为含 / 的无空白路径'),
+ ('ASSET-REF-ONLY-CHR',       'ASSET','BLOCK','场景/道具挂人脸视图，度量错贴','参考图仅挂 CHR 锚点'),
+ ('ASSET-SCN-PRP-LOCK-OFF',   'ASSET','BLOCK','非角色开锁，身份度量空转','SCN/PRP lock_enabled=0'),
+ ('ASSET-TRIVIEW-ANCHOR-ACTIVE','ASSET','BLOCK','参考图挂已删锚点，孤儿图误用','参考图均挂活跃锚点'),
+ ('ASSET-CHR-EXISTS',         'ASSET','BLOCK','项目无角色锚点，出图无主体','至少 1 个 CHR'),
+ ('ASSET-SCN-EXISTS',         'ASSET','BLOCK','项目无场景锚点，空间无参考','至少 1 个 SCN'),
+ ('ASSET-SPEC-LEN',           'ASSET','WARN','spec 超 200 字注意力分散','spec ≤200 字'),
+ ('ASSET-LOCK-LEN',           'ASSET','WARN','身份锁超 200 字注入稀释','lock ≤200 字'),
+ ('ASSET-CHR-SPEC-OUTFIT',    'ASSET','WARN','角色 spec 缺服装，跨镜换装','长 spec 含 袍/衣/衫/裙'),
+ ('ASSET-SCN-SPEC-LIGHT',     'ASSET','WARN','场景 spec 缺光源，光向跳变','长 spec 含光源描述'),
+ ('ASSET-LOCK-MARKS',         'ASSET','WARN','JSON 锁 marks 空，标志特征丢失','marks 非空列表'),
+ ('ASSET-LOCK-HAIR',          'ASSET','WARN','JSON 锁 hair 空，发型漂移','hair 非空'),
+ ('ASSET-SPEC-NO-META',       'ASSET','WARN','spec 泄漏提示词元数据','spec 不得含 提示词/prompt/模型指令'),
+ ('ASSET-SPEC-DISTINCT',      'ASSET','WARN','两锚点同 spec，主体混淆','spec 项目内互异'),
+ ('ASSET-ANCHOR-COUNT-MIN',   'ASSET','WARN','锚点过少，世界不完整','活跃锚点 ≥5'),
+ ('ASSET-TRIVIEW-VIEW-ENUM',  'ASSET','WARN','视图野值，三视图检索 miss','视图仅 FRONT/SIDE/BACK');
 
 -- 剧本判据 SCRIPT 6
 INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES

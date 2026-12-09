@@ -41,6 +41,24 @@ def anchors(project_id: int) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def asset_snapshot(project_id: int) -> dict[str, Any]:
+    """P4-B3：资产判据输入快照（锚点含 id / 参考图 / 身份度量行）。"""
+    with _conn() as c:
+        anchors = [dict(r) for r in c.execute(
+            "SELECT id, anchor_code, anchor_type, spec_text, identity_lock, lock_enabled "
+            "FROM asset_anchor WHERE project_id=? AND is_deleted=0", (project_id,)).fetchall()]
+        refs = [dict(r) for r in c.execute(
+            "SELECT ri.id, ri.anchor_id, ri.view, ri.image_ref FROM asset_ref_image ri "
+            "JOIN asset_anchor a ON a.id=ri.anchor_id WHERE a.project_id=? AND ri.is_deleted=0",
+            (project_id,)).fetchall()]
+        identity = [dict(r) for r in c.execute(
+            "SELECT ic.shot_id, ic.anchor_id, ic.face_found, ic.cos_sim, ic.vlm_verdict, ic.passed "
+            "FROM identity_check ic JOIN shot_spec ss ON ss.id=ic.shot_id "
+            "JOIN storyboard sb ON sb.id=ss.storyboard_id JOIN wf_run wr ON wr.id=sb.run_id "
+            "WHERE wr.project_id=?", (project_id,)).fetchall()]
+    return {"anchors": anchors, "refs": refs, "identity": identity}
+
+
 def judge_rules(scopes: list[str]) -> list[dict[str, Any]]:
     with _conn() as c:
         q = ",".join("?" for _ in scopes)
