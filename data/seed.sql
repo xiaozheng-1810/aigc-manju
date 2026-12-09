@@ -1,6 +1,6 @@
 -- 幻暮 · 种子数据（演示题材：青霄宗 · 废柴觉醒）
 -- 执行顺序：schema.sqlite.sql -> scripts/init-db.py（登记 skills/L1 规则块，算 content_fp）-> 本文件
--- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 = 68 条（SHOT 50 / ASSET 8 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
+-- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 + P4-B2b 20 = 88 条（SHOT 70 / ASSET 8 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
 
 INSERT OR IGNORE INTO project (id, name, topic, genre, target_sec, budget_credit)
 VALUES (1001, '青霄宗·废柴觉醒', '外门弟子沈青梧受辱后觉醒上古剑脉，三日内逆转宗门大比', '修仙', 60, 600);
@@ -71,6 +71,29 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SHOT-NO-4-SAME-SIZE',      'SHOT','WARN','同景别四连排，剪辑跳切感','同景别连排 <4'),
  ('SHOT-DURATION-MEAN',       'SHOT','WARN','均镜长过短/过长，节奏失衡','均镜长 4~10s'),
  ('SHOT-CAM-MIX',             'SHOT','WARN','单机位整集，视角单调','≥2 种机位');
+
+-- P4-B2b：SHOT 50→70（10 BLOCK 卫生 + 10 WARN 调度）
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('SHOT-DLG-SPEAKER-NONEMPTY','SHOT','BLOCK','说话人空串，字幕轨无名','有 dialogue 必有非空 speaker'),
+ ('SHOT-HOLDER-VAL-NONEMPTY','SHOT','BLOCK','持有者空串，道具去向不明','账本值非空'),
+ ('SHOT-TRANS-STR-TYPE',      'SHOT','BLOCK','转场空串占位，剪辑分支走错','transition 为 null 或非空串'),
+ ('SHOT-ACTION-NO-NEWLINE',   'SHOT','BLOCK','动作含换行，提示词注入断句','动作单行文本'),
+ ('SHOT-STATE-NO-NEWLINE',    'SHOT','BLOCK','起止态含换行，首尾帧提示词断裂','起止态单行文本'),
+ ('SHOT-SCENE-ANCHOR-NO-WS',  'SHOT','BLOCK','场景锚带空格，参考检索 miss','锚点无空白字符'),
+ ('SHOT-CHARS-NO-WS',         'SHOT','BLOCK','角色锚带空格，身份锁 miss','角色锚无空白字符'),
+ ('SHOT-DURATION-FINITE',     'SHOT','BLOCK','时长 NaN/inf，求解器与剪辑崩','时长为有限数值'),
+ ('SHOT-SHOTNO-INT',          'SHOT','BLOCK','镜号浮点/字符串，排序错乱','镜号为整数'),
+ ('SHOT-GENUNIT-INT',         'SHOT','BLOCK','单元号浮点，批调度键错','genUnit 为整数'),
+ ('SHOT-SCENE-BALANCE',       'SHOT','WARN','单场占比过高压垮其他场','多场时最大场占比 ≤70%'),
+ ('SHOT-OPEN-SIZE',           'SHOT','WARN','开场特写缺空间交代，观众迷失','FULL 首镜用 ELS/LS/FS/MS'),
+ ('SHOT-CLOSE-NOT-ELS',       'SHOT','WARN','大远景收尾情绪散掉','尾镜不用 ELS'),
+ ('SHOT-PUSHIN-MOTIVE',       'SHOT','WARN','推镜用于空间交代，动机错配','PUSH_IN 动机=情绪推进'),
+ ('SHOT-CU-SUBJECT-SINGLE',   'SHOT','WARN','特写塞多人，主体不明','CU/ECU 主体 ≤2 人'),
+ ('SHOT-NO-ADJ-SAME-CAM',     'SHOT','WARN','同场同机位同景别相邻，跳切感','FULL 口径同场相邻镜机位或景别须变化'),
+ ('SHOT-TRANS-EMO-RATIO',     'SHOT','WARN','转场全是空间切换，情绪断线','FULL 口径情绪转折 ≥50%'),
+ ('SHOT-MS-RATIO',            'SHOT','WARN','中全景过少，空间交代不足','FULL 口径 MS+FS 占比 ≥20%'),
+ ('SHOT-DURATION-SPREAD',     'SHOT','WARN','镜长极差过大，节奏失控','镜长极差 ≤6s'),
+ ('SHOT-SCENE-CONTIGUOUS',    'SHOT','WARN','场景 A-B-A 回跳，空间混乱','场景块连续不回头');
 
 -- 资产判据 ASSET 8
 INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES

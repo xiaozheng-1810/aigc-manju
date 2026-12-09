@@ -138,6 +138,40 @@ def main() -> int:
             "VALUES (?, 'SHOT', ?, ?, ?)", (code, sev, inc, fix))
     print("OK  迁移 judge_rule：P4-B2a SHOT 20 条（48→68）")
 
+    # 迁移：P4-B2b SHOT 判据 20 条（68→88）
+    p4b2b = [
+        ("SHOT-DLG-SPEAKER-NONEMPTY", "BLOCK", "说话人空串，字幕轨无名", "有 dialogue 必有非空 speaker"),
+        ("SHOT-HOLDER-VAL-NONEMPTY", "BLOCK", "持有者空串，道具去向不明", "账本值非空"),
+        ("SHOT-TRANS-STR-TYPE", "BLOCK", "转场空串占位，剪辑分支走错", "transition 为 null 或非空串"),
+        ("SHOT-ACTION-NO-NEWLINE", "BLOCK", "动作含换行，提示词注入断句", "动作单行文本"),
+        ("SHOT-STATE-NO-NEWLINE", "BLOCK", "起止态含换行，首尾帧提示词断裂", "起止态单行文本"),
+        ("SHOT-SCENE-ANCHOR-NO-WS", "BLOCK", "场景锚带空格，参考检索 miss", "锚点无空白字符"),
+        ("SHOT-CHARS-NO-WS", "BLOCK", "角色锚带空格，身份锁 miss", "角色锚无空白字符"),
+        ("SHOT-DURATION-FINITE", "BLOCK", "时长 NaN/inf，求解器与剪辑崩", "时长为有限数值"),
+        ("SHOT-SHOTNO-INT", "BLOCK", "镜号浮点/字符串，排序错乱", "镜号为整数"),
+        ("SHOT-GENUNIT-INT", "BLOCK", "单元号浮点，批调度键错", "genUnit 为整数"),
+        ("SHOT-SCENE-BALANCE", "WARN", "单场占比过高压垮其他场", "多场时最大场占比 ≤70%"),
+        ("SHOT-OPEN-SIZE", "WARN", "开场特写缺空间交代，观众迷失", "FULL 首镜用 ELS/LS/FS/MS"),
+        ("SHOT-CLOSE-NOT-ELS", "WARN", "大远景收尾情绪散掉", "尾镜不用 ELS"),
+        ("SHOT-PUSHIN-MOTIVE", "WARN", "推镜用于空间交代，动机错配", "PUSH_IN 动机=情绪推进"),
+        ("SHOT-CU-SUBJECT-SINGLE", "WARN", "特写塞多人，主体不明", "CU/ECU 主体 ≤2 人"),
+        ("SHOT-NO-ADJ-SAME-CAM", "WARN", "同场同机位同景别相邻，跳切感", "FULL 口径同场相邻镜机位或景别须变化"),
+        ("SHOT-TRANS-EMO-RATIO", "WARN", "转场全是空间切换，情绪断线", "FULL 口径情绪转折 ≥50%"),
+        ("SHOT-MS-RATIO", "WARN", "中全景过少，空间交代不足", "FULL 口径 MS+FS 占比 ≥20%"),
+        ("SHOT-DURATION-SPREAD", "WARN", "镜长极差过大，节奏失控", "镜长极差 ≤6s"),
+        ("SHOT-SCENE-CONTIGUOUS", "WARN", "场景 A-B-A 回跳，空间混乱", "场景块连续不回头"),
+    ]
+    for code, sev, inc, fix in p4b2b:
+        conn.execute(
+            "INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) "
+            "VALUES (?, 'SHOT', ?, ?, ?)", (code, sev, inc, fix))
+    print("OK  迁移 judge_rule：P4-B2b SHOT 20 条（68→88）")
+    # B2b 口径修正：旧库已插行同步（OR IGNORE 不更新）
+    conn.execute("DELETE FROM judge_rule WHERE rule_code='SHOT-LAST-NO-DLG'")
+    conn.execute("UPDATE judge_rule SET fix_hint='多场时最大场占比 ≤70%' WHERE rule_code='SHOT-SCENE-BALANCE'")
+    conn.execute("UPDATE judge_rule SET incident_ref='同场同机位同景别相邻，跳切感', fix_hint='FULL 口径同场相邻镜机位或景别须变化' "
+                 "WHERE rule_code='SHOT-NO-ADJ-SAME-CAM'")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:
