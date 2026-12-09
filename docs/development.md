@@ -134,13 +134,21 @@ aigc-manju/
 
 ### 3.10 R6 落地要点（EvalOps + 知识注入 + 王牌）
 
-- **评测单写者**：Python `evalops.run_case` 只算不写；Java `EvalService` 派发 `eval.case` 信封 → 机判 PASS/FAIL/NA → NA 再派 `eval.judge`（mock 确定性打分，`HUANMU_EVAL_JUDGE=deepseek` 预留未接即抛）→ `eval_result.raw_output` 留档原始回答 → 与基线逐条 diff，任一回退即 `verdict=BLOCK`。
+- **评测单写者**：Python `evalops.run_case` 只算不写；Java `EvalService` 派发 `eval.case` 信封 → 机判 PASS/FAIL/NA → NA 再派 `eval.judge`（mock 确定性打分，`HUANMU_EVAL_JUDGE=deepseek` 已接（6f1b596），思考模式、rawJudge/reasoning 留档）→ `eval_result.raw_output` 留档原始回答 → 与基线逐条 diff，任一回退即 `verdict=BLOCK`。
 - **用例种子独立守卫**：`seed-eval.sql`（1 套 14 条 POS8/NEG6、DEV10/HOLDOUT4）由 init-db 按 `eval_suite` 空判单独执行——旧库已有 judge_rule 会跳过 seed.sql，评测种子不能搭车（踩坑）。
 - **装配器**：`skills.py` Pydantic `SkillMeta` 校验 front-matter（来源/许可/适用边界/失效条件）；绑定必带/候选按优先级升序，预算裁剪先候选后必带、**置首块永不裁**；首块全文置首 + 其自检问句复置尾；指纹=装配后 system 全文 canonical sha256。md 每次现读 → 改一个 md 下次任务即生效；DB 登记指纹滞后由 blocks 端点 `stale` 标记。
 - **assembly_log**：内容子图回执经 `_with_assembly` 包装附 `assemblyManifest`（契约本就预留该字段），Java ingest 落 `assembly_log`；**取指纹比对要按 task_type 族过滤**（最新行可能是 asset/script 族，踩坑）。
 - **崩溃三点位**：`crashPoint`（run input_json，测试专用）在 before_submit / after_submit / before_ingest 触发 `halt(93)`；**flag 文件一次性闩**防 resume 二次 halt（踩坑：无闩则续跑请求再死）。续跑 `POST /api/runs/{runNo}/resume`：RUNNING 步经 RETRY 事件回 READY 再 drive。
 - **预占幂等重构**：submit 先释放本步悬挂预占（gen_task 非 SUCCEEDED 的 est 合计）再按未完成槽全额预占 → 崩溃续跑不二次预占/不泄漏；settle 只 settle 一次实扣。
 - **求解器性质测试**：200 确定性种子断言合计/边界/0.5 步进/镜数口径/可复现；不可行目标（<20 / >97 / 非 0.5）必抛。
+
+### 3.11 R8 落地要点（真实模型接入：文本已闭环 / 媒体口子预留）
+
+- **文本真接**（6f1b596）：`llm.py` real 分支走 DeepSeek-V4.1-Flash（`deepseek-flash`，生成非思考+temp0，Json Output）；`evalops.judge_case` deepseek 分支思考模式、rawJudge/reasoning 留档。开关 `HUANMU_LLM=real` / `HUANMU_EVAL_JUDGE=deepseek`，控制面重启载 env（子进程继承）。
+- **T3 实测（2026-12-09）**：real 环境 e2e-r2/r3 全绿（真剧本→FULL 12~20 镜→修订环→mock 媒体成片）；eval manju-core 14 条 verdict=PASS、deepseek judge 0.93/0.25 与 mock 基线逐条 SAME（区分度复现）。
+- **真模型越界台词坑**：real 剧本 dialogue.line 超 22 字契约 → `Storyboard.model_validate` 整稿拒（fail-closed 生效但链路断）。修法双层：① real prompt 加硬约束句「dialogue.line 每句≤22字（含标点）」；② compile 转换层 `_fit_line` 兜底截断（限内标点优先、保留≥8字、无标点硬截），修复留痕进 compile note「转换层台词截断:shotN」。mock 路径零影响；单测 `tests/test_dialogue_fit.py` 5 条。
+- **媒体口子预留（T1⏸）**：`media_gateway/jimeng.py` 三通道适配器+五实测规则+余额预检冒烟脚本就绪；阻塞于即梦积分（余额 2）与 Seedream 5.5 付费 VIP 门；充值后 `pwsh -File scripts/e2e-real-smoke.ps1` 复跑即闭环。价表实测回写：jimeng-video per_sec 2、jimeng-image per_image 3（Lite 2K 报价）、TTS 1/句（待 AUDIO 通道实装）。
+- **排障口径**：agent stderr 仅 DEBUG 级（`LOGGING_LEVEL_COM_HUANMU_CONTROL_AGENT=DEBUG`）；业务失败 msg 不进控制面 WARN，手工投信封（idempotencyKey 须 64 位 hex）可复现拿 error.message；网关/控制面死了先探活再归因（本次 r2 MEDIA 失败实为 8001 无监听）。
 
 ## 4. 接口文档
 

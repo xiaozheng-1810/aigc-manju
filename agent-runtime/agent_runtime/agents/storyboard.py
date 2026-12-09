@@ -61,6 +61,18 @@ BEATS = {
 LIGHTS = {"@SCN_山门": "主光:晨光自东", "@SCN_大殿": "主光:殿门天光"}
 
 
+def _fit_line(line: str, limit: int = 22) -> tuple[str, bool]:
+    """转换层：真模型台词超 22 字时按限内标点截断（保留≥8字），无标点硬截；mock 不受影响。"""
+    if len(line) <= limit:
+        return line, False
+    head = line[:limit]
+    for p in "，。？！；…、":
+        i = head.rfind(p)
+        if i >= 7:
+            return head[: i + 1], True
+    return head, True
+
+
 def _beats_for(scene: dict, idx: int) -> list[dict]:
     key = f"{scene['sceneAnchor']}#{idx + 1}"
     if key in BEATS:
@@ -117,6 +129,7 @@ def _compile(task: TaskEnvelope) -> ResultEnvelope:
     no = 0
     prev_anchor = None
     carry: dict = {}                      # 道具账本携带前传：未声明转移的道具不得出账
+    repairs: list[str] = []               # 转换层修复留痕（真模型越界台词截断）
     for si, sc in enumerate(scenes):
         beats = _beats_for(sc, si)
         for bi in range(quotas[si]):
@@ -124,7 +137,11 @@ def _compile(task: TaskEnvelope) -> ResultEnvelope:
             no += 1
             dlg = None
             if b["dlg"] and sc.get("dialogue"):
-                dlg = sc["dialogue"]
+                dlg = dict(sc["dialogue"])
+                fitted, repaired = _fit_line(dlg.get("line", ""))
+                if repaired:
+                    dlg["line"] = fitted
+                    repairs.append(f"shot{no}")
             transition = None
             if no > 1:
                 transition = "空间切换" if sc["sceneAnchor"] != prev_anchor else "情绪转折"
@@ -146,7 +163,8 @@ def _compile(task: TaskEnvelope) -> ResultEnvelope:
     content = chat_json("storyboard", "compile", {
         "episodeNo": script.get("episodeNo", 1), "targetSec": target,
         "totalSec": round(sum(durs), 1), "shotCount": n, "mode": mode, "shots": shots,
-        "note": "R3：求解器排时长 + 节拍扩镜" if full else "R2 演示口径：目标时长不足 12 镜",
+        "note": ("R3：求解器排时长 + 节拍扩镜" if full else "R2 演示口径：目标时长不足 12 镜")
+                + (f"；转换层台词截断:{','.join(repairs)}" if repairs else ""),
     }, task.runNo, task.stepKey, str(task.revisionNo))
     Storyboard.model_validate(content)   # 封闭枚举强校验，越界即抛
     return ResultEnvelope(

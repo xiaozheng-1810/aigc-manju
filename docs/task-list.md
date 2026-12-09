@@ -1,6 +1,6 @@
 # 幻暮任务清单（一期欠账 / 二期工程）
 
-基线：main=`6f1b596`，tags r0–r6；一期验收矩阵全绿（Java 17 / Python 233 / 网关 18 / e2e r1–r6 103 断言 / 前端实连 5 / 原型 16 页 / 环境自检 8 项）。
+基线：tags r0–r6；R8 文本=6f1b596、T1/T2=b344d85、T3/T4=2026-12-09 commit；一期验收矩阵全绿（Java 17 / Python 238 / 网关 24 / e2e r1–r6 / 前端实连 5 / 原型 16 页 / 环境自检 8 项）。
 口径：一期欠账 = 一期承诺内或可选加分但尚未收口；二期 = `requirements.md` §6 明确一期不做。
 每项含：改动点 / 验收 / 依赖。优先级 P0 > P1 > P2。
 
@@ -71,14 +71,14 @@ T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查
 7. ⏳ commit + push（tag r8）——代码部分已提交，冒烟绿后补 tag
 
 ### T3 真实文本全链路
-1. `$env:HUANMU_LLM='real'` 起 agent 子图环境，控制面建 BOARD run 跑全流程（判据 fail-closed 实测）
-2. `$env:HUANMU_EVAL_JUDGE='deepseek'` 跑 `POST /api/evals/runs` 与 mock 基线 diff，退步逐条解释
-3. 结果注记 development.md §3.11 + commit
+1. ✅ `HUANMU_LLM=real` 控制面重启载 env；e2e-r2/r3 真实全绿（真剧本→FULL 编译→修订环→成片）；越界台词坑双层修（prompt 硬约束 + `_fit_line` 转换层截断留痕），单测 5 条
+2. ✅ `HUANMU_EVAL_JUDGE=deepseek` 跑 manju-core：verdict=PASS、14 条逐条 SAME（judge 0.93/0.25 区分度复现）
+3. ✅ 注记 development.md §3.11 + commit（2026-12-09）
 
 ### T4 DESIGN.md + 自查
-1. 按 learn-taste 口径沉淀设计规则（带用户原话+日期）入 `DESIGN.md`
-2. `docs/self-check-2026-12-08.md` §4 十条偏差逐条对准注记
-3. commit
+1. ✅ `DESIGN.md` 10 条规则（D1–D10，带原话/会话确认+日期+落点）
+2. ✅ `docs/self-check-2026-12-08.md` §4.1 十条对准注记（闭环 6 / 维持一期口径 4）
+3. ✅ commit（2026-12-09）
 
 ### T5 在线原型同步
 1. 读 html skill → vm 环境 lark-cli apps +deploy/+release-get 重发 `prototype/幻暮工作台原型.html`

@@ -13,7 +13,7 @@ INSERT INTO price_table (provider, channel, unit, credit_per_unit, effective_fro
  ('mock-edit',  'EDIT',  'per_film',   0, '2026-12-08 00:00:00'),
  ('gpt-image',  'IMAGE', 'per_image', 12, '2026-12-08 00:00:00'),
  ('seedance',   'VIDEO', 'per_clip',  19, '2026-12-08 00:00:00'),
- ('jimeng-image','IMAGE','per_image',  0, '2026-12-08 00:00:00'),  -- R8：免费额度阶段 0，实测报价后回写
+ ('jimeng-image','IMAGE','per_image',  3, '2026-12-08 00:00:00'),  -- R8 实测：Seedream 5.0 Lite 2K 报价 3/张（5.5 付费 VIP 门）
  ('jimeng-video','VIDEO','per_sec',    2, '2026-12-08 00:00:00'); -- R8 实测：Seedance 1.0 Fast 720p 20 积分/10s
 
 -- 分镜判据 SHOT 18

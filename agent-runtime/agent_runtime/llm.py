@@ -72,6 +72,7 @@ def chat_json(task_type: str, prompt_key: str, template: dict[str, Any], *seed_p
         system = "你是幻暮漫剧平台的内容子图生成器。只输出一个 JSON 对象，不要任何解释或 markdown 围栏。"
         user = (f"task_type={task_type} prompt_key={prompt_key}\n"
                 "按下面 JSON 结构生成正式内容：字段名、类型与约束必须一致，示例值仅作结构参考，"
+                "硬约束：dialogue.line 每句≤22字（含标点），不得超；"
                 "内容须符合修仙漫剧语境与字段语义：\n" + json.dumps(template, ensure_ascii=False))
         last: Exception | None = None
         for _ in range(2):
