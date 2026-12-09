@@ -45,6 +45,8 @@ cd ..\media-gateway; uv sync; uv run uvicorn media_gateway.app:app --port 8001  
 
 浏览器打开 `prototype/幻暮工作台原型.html` → 「运行时间线」页：自动探测控制面，**LIVE** 后可选阶段创建运行、看真实事件流、对人工门放行/打回；断连自动回退 MOCK。
 
+在线原型（与本地逐字同步，发布哈希校验一致；在线环境连不到本机后端时自动回退 MOCK）：https://wcnac7h0chg2.doubao.link/app/app_17khp91c60a
+
 **演示脚本（从零到成片）**：`pwsh -File scripts/e2e-r2-smoke.ps1` 一条命令跑完四阶段并产出真实成片 `data/runs/<runNo>/media/film.mp4`（FFmpeg 拼接 + 字幕烧录 + AIGC 角标 + ffprobe 验时长）；成本闭环看 `e2e-r5-smoke.ps1`（预估→样片门→best-of-2→对账 142）；治理王牌看 `e2e-r6-smoke.ps1`（评测回归门 BLOCK + 崩溃三点位续跑不二次扣费，会自行重启控制面）。
 
 API 冒烟：
@@ -58,7 +60,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/runs/<runNo>/gates
 ## 测试
 
 ```powershell
-cd agent-runtime; uv run pytest -q        # Python 227 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效
+cd agent-runtime; uv run pytest -q        # Python 238 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效/台词转换层 5
 cd control-plane; & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test
                                           # Java 17 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成
 node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线冒烟
@@ -68,8 +70,9 @@ pwsh -File scripts/e2e-r3-smoke.ps1       # R3（13 断言）：FULL 12~20 镜�
 pwsh -File scripts/e2e-r4-smoke.ps1       # R4（16 断言）：三视图登记 → 道具账本 → 真实余弦 → 换脸标红 → 无脸无法验证 → DAG 拦截
 pwsh -File scripts/e2e-r5-smoke.ps1       # R5（17 断言）：预估余额 → 样片 REVISE 退回分镜 → best-of-2 两笔取优 → AUDIO/EDIT 入账 → 对账 142 闭环 → 重复提交零扣费
 pwsh -File scripts/e2e-r6-smoke.ps1       # R6（26 断言）：评测 14 条基线 → 退步 BLOCK → md 热生效 → 崩溃三点位续跑不二次扣费 → 重复投递零扣费
-cd media-gateway; uv run pytest -q       # 18 条：视觉 7 + providers 6 + workers 4 + 并发不超扣 1（并发需 :8080，离线自动 skip；视觉需 data/models）
+cd media-gateway; uv run pytest -q       # 24 条：视觉 7 + providers 6 + workers 4 + 并发不超扣 1 + 即梦适配器 6（并发需 :8080，离线自动 skip；视觉需 data/models）
 node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后端（REVISE + 两门放行 → DONE）
+python scripts/mcp-smoke.py               # P3：外部 Agent 经 MCP stdio 一次生产 + estimate + eval（需 :8080 + :8001）
 ```
 
 ## 进度（轮次制，每轮 tag 可回退）
@@ -84,6 +87,8 @@ node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后�
 | R5 | Provider 四通道 + 样片门 + best-of-2 + 对账 + 并发不超扣 | ✅ tag `r5` |
 | R6 | EvalOps + 规则装配器 + 四个王牌用例 + 全量回归 | ✅ tag `r6` |
 | R7（可选） | 前端工程化（React 19 + Vite），17 页全量接真实 API | ⏳ |
+| R8 | 真实模型接入：文本闭环（DeepSeek-V4.1-Flash + judge）；即梦媒体适配器+价表校准就绪、真实冒烟待积分 | ✅ 文本 / ⏸ 媒体 |
+| 二期 P3 | MCP server（stdio 6 tool）+ 外部客户端一次生产冒烟 | ✅ |
 
 ## 文档
 
@@ -96,10 +101,10 @@ node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后�
 
 ## 边界与已知限制（一期）
 
-- mock 默认（确定性模板 + 固定种子），真实模型（DeepSeek / Seedance / gpt-image）配置位预留，`.env` 切换；key 不入日志。评测 LLM-as-judge 同口径：`HUANMU_EVAL_JUDGE=mock|deepseek`（deepseek 未接即抛，不假通过）。
-- 本机演示 + git，不做公网部署；Docker Compose 二期。
+- mock 默认（确定性模板 + 固定种子）；文本真接已闭环：`HUANMU_LLM=real`（DeepSeek-V4.1-Flash）、`HUANMU_EVAL_JUDGE=deepseek`（思考模式留档）；即梦媒体通道适配器就绪、真实冒烟待积分充值；key 不入日志。
+- 本机演示 + git，不做公网部署；Docker Compose 二期（本机未装 docker，P1 顺延）。
 - 规模数字（138 判据 / 124 API / 4296 测试 / 28 规则块 / 20 套评测）为二期口径；一期保底 36 判据 / 19 API / 8 规则块 / 1 套 14 条评测。
-- SQLite 单机单写者；多用户权限、MCP server 实装为二期。
+- SQLite 单机单写者；多用户权限二期；MCP server 已实装（P3，`mcp-server/server.py`）。
 - 崩溃钩子 `crashPoint`（run 输入）仅测试用：三点位 halt(93) + flag 闩一次性；生产路径不携带该字段即无影响。
 - 规则块 md 现读热生效；DB 登记指纹滞后时 `GET /api/skills/blocks/{code}` 标 `stale=true`，重跑 `init-db.py` 对齐。
 - 前端一期为 16 页原型（LIVE 桥覆盖 runs/timeline/gates）；R2–R6 全量接真实 API 的工程化前端留 R7 加分项。

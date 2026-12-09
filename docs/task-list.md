@@ -43,7 +43,7 @@
 |---|---|---|---|
 | P1 | Docker Compose 单机部署 | nginx 静态+反代、control-plane/media-gateway/studio-web 三容器、agent 子进程池、持久卷（SQLite WAL/产物/skills） | compose up 后全矩阵绿 |
 | P2 | 公网部署 + 多用户权限 | 认证/项目隔离/行级权限 | 多用户并发运行账本不串 |
-| P3 | MCP server 实装 | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 |
+| P3 | MCP server 实装 ✅ | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 ✅ mcp-smoke |
 | P4 | 判据 36→138 | SHOT/ASSET/SCRIPT/EPISODE 四族补全 | 每条带事故来源+改法，参数化测试绿 |
 | P5 | 规则块 8→28 + 绑定扩 | skills/L1 新块 front-matter 齐全 | 装配器预算/置首尾断言扩族绿 |
 | P6 | 评测 1 套→20 套 + HOLDOUT 门 | DEV/HOLDOUT _split 治理、judge 生产校准 | 回归门 BLOCK 演练绿 |
@@ -81,15 +81,15 @@ T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查
 3. ✅ commit（2026-12-09）
 
 ### T5 在线原型同步
-1. 读 html skill → vm 环境 lark-cli apps +deploy/+release-get 重发 `prototype/幻暮工作台原型.html`
-2. 在线 16 页冒烟绿 → 更新 README 在线链接注记
+1. ✅ vm 复发布 app_17khp91c60a（release finished）；`+export` 源码 sha256 与本地逐字一致（d63a5c61…）
+2. ✅ 16 页冒烟 ALL OK（本地）+ 在线源码哈希一致 ⇒ 在线等价绿；README 在线链接注记已更新
 
 ### T6 R7 前端工程化（可选）
 1. `npm create vite@latest studio-web -- --template react-ts` + Tailwind 4 + React Query
 2. 17 路由接真实 API（对照原型 picker 规范）；build + live 冒烟绿
 
 ### 二期首四件（P1/P3/P4/P6）
-1. P1：`deploy/docker-compose.yml` 三容器+nginx+持久卷；compose up 全矩阵绿
-2. P3：`mcp-server/` 暴露 run/gate/estimate/eval 四 tool；外部 Agent 走完一次生产
-3. P4：判据 36→138 按四族分批补，每批参数化测试绿
-4. P6：评测套扩到 20 + HOLDOUT 门启用；BLOCK 演练绿
+1. ⏸ P1：本机未装 docker，compose up 无法验收；装 docker 或云主机评估后再动（`deploy/docker-compose.yml` 三容器+nginx+持久卷）
+2. ✅ P3：`mcp-server/server.py` stdio 6 tool（run_create/run_gate/run_view/estimate/eval_run/produce）；`scripts/mcp-smoke.py` 外部客户端一次生产 SUCCEEDED+成片+estimate 62+eval PASS
+3. ⏳ P4：判据 36→138 按四族分批补，每批参数化测试绿
+4. ⏳ P6：评测套扩到 20 + HOLDOUT 门启用；BLOCK 演练绿

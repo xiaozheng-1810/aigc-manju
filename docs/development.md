@@ -150,6 +150,12 @@ aigc-manju/
 - **媒体口子预留（T1⏸）**：`media_gateway/jimeng.py` 三通道适配器+五实测规则+余额预检冒烟脚本就绪；阻塞于即梦积分（余额 2）与 Seedream 5.5 付费 VIP 门；充值后 `pwsh -File scripts/e2e-real-smoke.ps1` 复跑即闭环。价表实测回写：jimeng-video per_sec 2、jimeng-image per_image 3（Lite 2K 报价）、TTS 1/句（待 AUDIO 通道实装）。
 - **排障口径**：agent stderr 仅 DEBUG 级（`LOGGING_LEVEL_COM_HUANMU_CONTROL_AGENT=DEBUG`）；业务失败 msg 不进控制面 WARN，手工投信封（idempotencyKey 须 64 位 hex）可复现拿 error.message；网关/控制面死了先探活再归因（本次 r2 MEDIA 失败实为 8001 无监听）。
 
+### 3.12 二期 P3 落地要点（MCP server）
+
+- `mcp-server/server.py`：stdio 换行分隔 JSON-RPC，纯标准库（urllib 转发控制面/网关），6 tool：run_create/run_gate/run_view/estimate/eval_run/produce；produce 服务端编排项目→四阶段→九门→成片，外部 Agent 一次调用完成生产。
+- 验收 `scripts/mcp-smoke.py`：initialize 握手→tools/list 6→produce SUCCEEDED+成片落盘→estimate mock 62→eval PASS；错误以 `isError` 回传不崩会话。
+- P1 阻塞注记：本机未装 docker，compose up 验收顺延（装 docker 或云主机评估）。
+
 ## 4. 接口文档
 
 统一响应 `{code:0, msg:"ok", data:{...}}`；错误 code=400（参数）/409（状态冲突）。Base `http://localhost:8080`。CORS 开发期全放开。
