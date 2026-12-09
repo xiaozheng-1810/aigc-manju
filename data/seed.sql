@@ -1,6 +1,6 @@
 -- 幻暮 · 种子数据（演示题材：青霄宗 · 废柴觉醒）
 -- 执行顺序：schema.sqlite.sql -> scripts/init-db.py（登记 skills/L1 规则块，算 content_fp）-> 本文件
--- judge_rule 一期 36 条（SHOT 18 / ASSET 8 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
+-- judge_rule 一期 36 + P4-B1 12 = 48 条（SHOT 30 / ASSET 8 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
 
 INSERT OR IGNORE INTO project (id, name, topic, genre, target_sec, budget_credit)
 VALUES (1001, '青霄宗·废柴觉醒', '外门弟子沈青梧受辱后觉醒上古剑脉，三日内逆转宗门大比', '修仙', 60, 600);
@@ -35,7 +35,19 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SHOT-DIALOGUE-IN-CAPTION','SHOT','BLOCK','台词未进字幕轨，成片口型对不上','台词写入字幕时间轴'),
  ('SHOT-HAND-CLOSEUP',      'SHOT','WARN','手部特写畸形率高','非必要不用手部 ECU，改 MCU'),
  ('SHOT-RHYTHM-VARIATION',  'SHOT','WARN','全片镜长均一，节奏呆板','邻域爬山微调镜长节奏'),
- ('SHOT-TRANSITION-MOTIVE', 'SHOT','BLOCK','无动机转场跳戏','转场必须带动机（时间流逝/空间切换/情绪转折）');
+ ('SHOT-TRANSITION-MOTIVE', 'SHOT','BLOCK','无动机转场跳戏','转场必须带动机（时间流逝/空间切换/情绪转折）'),
+ ('SHOT-DURATION-STEP',     'SHOT','BLOCK','0.3s 奇数时长剪辑帧率错位、音画漂移','时长 0.5s 步进，求解器保证'),
+ ('SHOT-CHARS-NONEMPTY',    'SHOT','BLOCK','空角色列表出片主体漂移到路人','每镜至少声明一个 @CHR 角色'),
+ ('SHOT-CHARS-DUP',         'SHOT','BLOCK','角色列表重复条目，参考图权重翻倍脸崩','角色列表去重'),
+ ('SHOT-SCENE-ANCHOR-FORMAT','SHOT','BLOCK','场景锚写纯文本"山门"，参考检索失败','统一 @SCN_ 前缀锚点'),
+ ('SHOT-TRANSITION-FIRST-NULL','SHOT','BLOCK','首镜带转场动机，开场节奏错乱','首镜 transition 置空'),
+ ('SHOT-TRANSITION-SPATIAL-IFF','SHOT','BLOCK','同场切镜标空间切换，观众误判换场','空间切换当且仅当场景锚变化'),
+ ('SHOT-GENUNIT-FORMULA',   'SHOT','BLOCK','生成单元编号错乱，批参考图跨单元','genUnit=(shotNo-1)//4+1'),
+ ('SHOT-ACTION-LEN',        'SHOT','WARN','动作描述超 30 字模型注意力分散','动作压缩 ≤30 字'),
+ ('SHOT-STATE-LEN',         'SHOT','WARN','起止态超 40 字关键信息被淹没','起止态压缩 ≤40 字'),
+ ('SHOT-LIGHT-LEN',         'SHOT','WARN','光源描述过长主光方向不明','光源 ≤20 字只留主光方向'),
+ ('SHOT-SPEAKER-FORMAT',    'SHOT','WARN','说话人写纯文本名字，身份锁失效','说话人用 @CHR_ 锚点'),
+ ('SHOT-HOLDER-ENUM',       'SHOT','WARN','道具持有者写"赵衡手中"账本无法解析','持有者仅 @CHR_ 锚点或"地面"');
 
 -- 资产判据 ASSET 8
 INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES

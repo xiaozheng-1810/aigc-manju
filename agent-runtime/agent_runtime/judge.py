@@ -233,6 +233,81 @@ def r_light_cont(c: Ctx, s: dict) -> tuple[bool, str]:
     return ok, "同场景光向延续" if ok else "同场景光向跳变"
 
 
+# ---------- P4-B1：SHOT 18→30（7 BLOCK 结构类 + 5 WARN 质量类） ----------
+
+def r_duration_step(c: Ctx, s: dict) -> tuple[bool, str]:
+    d = s.get("durationSec", 0)
+    ok = abs(d * 2 - round(d * 2)) < 1e-9
+    return ok, f"时长 {d}s {'0.5' if ok else '非 0.5'} 步进"
+
+
+def r_chars_nonempty(c: Ctx, s: dict) -> tuple[bool, str]:
+    return bool(s.get("chars")), f"角色 {len(s.get('chars', []))} 个"
+
+
+def r_chars_dup(c: Ctx, s: dict) -> tuple[bool, str]:
+    chars = s.get("chars", [])
+    ok = len(set(chars)) == len(chars)
+    return ok, "角色去重" if ok else "角色列表重复"
+
+
+def r_scene_format(c: Ctx, s: dict) -> tuple[bool, str]:
+    v = s.get("sceneAnchor", "")
+    return v.startswith("@SCN_"), v or "缺场景锚"
+
+
+def r_transition_first_null(c: Ctx, s: dict) -> tuple[bool, str]:
+    if s["shotNo"] != 1:
+        return True, "非首镜"
+    return s.get("transition") is None, "首镜转场为空" if s.get("transition") is None else "首镜带转场"
+
+
+def r_transition_spatial_iff(c: Ctx, s: dict) -> tuple[bool, str]:
+    if s["shotNo"] == 1:
+        return True, "首镜"
+    prev = c.shot(s["shotNo"] - 1)
+    if prev is None:
+        return False, "缺前镜"
+    changed = prev.get("sceneAnchor") != s.get("sceneAnchor")
+    ok = (s.get("transition") == "空间切换") == changed
+    return ok, f"换场={changed} / 转场={s.get('transition')}"
+
+
+def r_genunit_formula(c: Ctx, s: dict) -> tuple[bool, str]:
+    want = (s["shotNo"] - 1) // GEN_UNIT_MAX + 1
+    ok = s.get("genUnit") == want
+    return ok, f"单元 {s.get('genUnit')} / 应为 {want}"
+
+
+def r_action_len(c: Ctx, s: dict) -> tuple[bool, str]:
+    n = len(s.get("action", ""))
+    return n <= 30, f"动作 {n} 字"
+
+
+def r_state_len(c: Ctx, s: dict) -> tuple[bool, str]:
+    n = max(len(s.get("startState", "")), len(s.get("endState", "")))
+    return n <= 40, f"起止态最长 {n} 字"
+
+
+def r_light_len(c: Ctx, s: dict) -> tuple[bool, str]:
+    n = len(s.get("light", ""))
+    return n <= 20, f"光源 {n} 字"
+
+
+def r_speaker_format(c: Ctx, s: dict) -> tuple[bool, str]:
+    d = s.get("dialogue")
+    if not d:
+        return True, "本镜无台词"
+    ok = str(d.get("speaker", "")).startswith("@CHR_")
+    return ok, f"说话人 {d.get('speaker')}"
+
+
+def r_holder_enum(c: Ctx, s: dict) -> tuple[bool, str]:
+    bad = [v for v in s.get("propHolder", {}).values()
+           if not (str(v).startswith("@CHR_") or v == "地面")]
+    return not bad, ",".join(bad) or "持有者取值合规"
+
+
 EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
     "SHOT-ONE-ACTION": r_one_action,
     "SHOT-ADJ-DUP-ACTION": r_adj_dup,
@@ -259,6 +334,18 @@ EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
     "ASSET-PROP-LEDGER-CONT": r_prop_ledger,
     "ASSET-SCN-CONSISTENT": r_scn_consistent,
     "ASSET-LIGHT-CONT": r_light_cont,
+    "SHOT-DURATION-STEP": r_duration_step,
+    "SHOT-CHARS-NONEMPTY": r_chars_nonempty,
+    "SHOT-CHARS-DUP": r_chars_dup,
+    "SHOT-SCENE-ANCHOR-FORMAT": r_scene_format,
+    "SHOT-TRANSITION-FIRST-NULL": r_transition_first_null,
+    "SHOT-TRANSITION-SPATIAL-IFF": r_transition_spatial_iff,
+    "SHOT-GENUNIT-FORMULA": r_genunit_formula,
+    "SHOT-ACTION-LEN": r_action_len,
+    "SHOT-STATE-LEN": r_state_len,
+    "SHOT-LIGHT-LEN": r_light_len,
+    "SHOT-SPEAKER-FORMAT": r_speaker_format,
+    "SHOT-HOLDER-ENUM": r_holder_enum,
 }
 
 EP_RULES = {"EP-TOTAL-DURATION", "EP-SHOT-COUNT-RANGE", "EP-HOOK-FIRST-SHOT", "EP-CLIFFHANGER-LAST"}
@@ -288,5 +375,6 @@ def judge(sb: dict, project_id: int) -> JudgeReport:
 
 def blocking_failed(report: JudgeReport) -> list[JudgeItem]:
     """BLOCK 级失败才拦（WARN 上报不阻塞）。severity 从规则表带出需另查，这里按编码表判定。"""
-    warn_codes = {"SHOT-HAND-CLOSEUP", "SHOT-RHYTHM-VARIATION", "EP-CLIFFHANGER-LAST", "ASSET-LIGHT-CONT"}
+    warn_codes = {"SHOT-HAND-CLOSEUP", "SHOT-RHYTHM-VARIATION", "EP-CLIFFHANGER-LAST", "ASSET-LIGHT-CONT",
+                  "SHOT-ACTION-LEN", "SHOT-STATE-LEN", "SHOT-LIGHT-LEN", "SHOT-SPEAKER-FORMAT", "SHOT-HOLDER-ENUM"}
     return [i for i in report.items if not i.passed and i.rule not in warn_codes]

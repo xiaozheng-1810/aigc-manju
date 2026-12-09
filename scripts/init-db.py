@@ -80,13 +80,34 @@ def main() -> int:
         print("OK  迁移 eval_run：增加 verdict")
 
     # 迁移：R8 即梦价表行（旧库 seed 不重跑，独立守卫补行）
-    for prov, ch, unit, rate in (("jimeng-image", "IMAGE", "per_image", 0),
+    for prov, ch, unit, rate in (("jimeng-image", "IMAGE", "per_image", 3),
                                  ("jimeng-video", "VIDEO", "per_sec", 2)):
         conn.execute(
             "INSERT INTO price_table (provider, channel, unit, credit_per_unit, effective_from) "
             "SELECT ?,?,?,?,'2026-12-08 00:00:00' WHERE NOT EXISTS "
             "(SELECT 1 FROM price_table WHERE provider=?)", (prov, ch, unit, rate, prov))
-    print("OK  迁移 price_table：即梦两行（image 免费阶段 0 / video per_sec 2）")
+    print("OK  迁移 price_table：即梦两行（image Lite 实测 3 / video per_sec 2）")
+
+    # 迁移：P4-B1 SHOT 判据 12 条（旧库 judge_rule 非空不重跑 seed，独立守卫补行）
+    p4b1 = [
+        ("SHOT-DURATION-STEP", "BLOCK", "0.3s 奇数时长剪辑帧率错位、音画漂移", "时长 0.5s 步进，求解器保证"),
+        ("SHOT-CHARS-NONEMPTY", "BLOCK", "空角色列表出片主体漂移到路人", "每镜至少声明一个 @CHR 角色"),
+        ("SHOT-CHARS-DUP", "BLOCK", "角色列表重复条目，参考图权重翻倍脸崩", "角色列表去重"),
+        ("SHOT-SCENE-ANCHOR-FORMAT", "BLOCK", "场景锚写纯文本\"山门\"，参考检索失败", "统一 @SCN_ 前缀锚点"),
+        ("SHOT-TRANSITION-FIRST-NULL", "BLOCK", "首镜带转场动机，开场节奏错乱", "首镜 transition 置空"),
+        ("SHOT-TRANSITION-SPATIAL-IFF", "BLOCK", "同场切镜标空间切换，观众误判换场", "空间切换当且仅当场景锚变化"),
+        ("SHOT-GENUNIT-FORMULA", "BLOCK", "生成单元编号错乱，批参考图跨单元", "genUnit=(shotNo-1)//4+1"),
+        ("SHOT-ACTION-LEN", "WARN", "动作描述超 30 字模型注意力分散", "动作压缩 ≤30 字"),
+        ("SHOT-STATE-LEN", "WARN", "起止态超 40 字关键信息被淹没", "起止态压缩 ≤40 字"),
+        ("SHOT-LIGHT-LEN", "WARN", "光源描述过长主光方向不明", "光源 ≤20 字只留主光方向"),
+        ("SHOT-SPEAKER-FORMAT", "WARN", "说话人写纯文本名字，身份锁失效", "说话人用 @CHR_ 锚点"),
+        ("SHOT-HOLDER-ENUM", "WARN", "道具持有者写\"赵衡手中\"账本无法解析", "持有者仅 @CHR_ 锚点或\"地面\""),
+    ]
+    for code, sev, inc, fix in p4b1:
+        conn.execute(
+            "INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) "
+            "VALUES (?, 'SHOT', ?, ?, ?)", (code, sev, inc, fix))
+    print("OK  迁移 judge_rule：P4-B1 SHOT 12 条（36→48）")
 
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
