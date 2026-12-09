@@ -6,7 +6,7 @@ INSERT OR IGNORE INTO project (id, name, topic, genre, target_sec, budget_credit
 VALUES (1001, '青霄宗·废柴觉醒', '外门弟子沈青梧受辱后觉醒上古剑脉，三日内逆转宗门大比', '修仙', 60, 600);
 
 -- 价表（mock 默认；真实供应商同价预留）
-INSERT INTO price_table (provider, channel, unit, credit_per_unit, effective_from) VALUES
+INSERT OR IGNORE INTO price_table (provider, channel, unit, credit_per_unit, effective_from) VALUES
  ('mock-image', 'IMAGE', 'per_image', 12, '2026-12-08 00:00:00'),
  ('mock-video', 'VIDEO', 'per_clip',  19, '2026-12-08 00:00:00'),
  ('mock-audio', 'AUDIO', 'per_line',   2, '2026-12-08 00:00:00'),
@@ -17,7 +17,7 @@ INSERT INTO price_table (provider, channel, unit, credit_per_unit, effective_fro
  ('jimeng-video','VIDEO','per_sec',    2, '2026-12-08 00:00:00'); -- R8 实测：Seedance 1.0 Fast 720p 20 积分/10s
 
 -- 分镜判据 SHOT 18
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('SHOT-ONE-ACTION',        'SHOT','BLOCK','一镜三动作（转身+抓包+摔门）出片全废','拆为多镜或只保留一个主体动作'),
  ('SHOT-ADJ-DUP-ACTION',    'SHOT','BLOCK','相邻两镜重复"推门"，成片观感卡顿','后镜改为反应镜头或换动作'),
  ('SHOT-SINGLE-SUBJECT',    'SHOT','BLOCK','一镜两个主体争夺注意力，生成主体漂移','拆镜，每镜一个主体'),
@@ -50,7 +50,7 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SHOT-HOLDER-ENUM',       'SHOT','WARN','道具持有者写"赵衡手中"账本无法解析','持有者仅 @CHR_ 锚点或"地面"');
 
 -- P4-B2a：SHOT 30→50（10 BLOCK 结构 + 10 WARN 质量）
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('SHOT-NO-SEQ',              'SHOT','BLOCK','镜号跳号/重号，修订定位错镜','镜号=序位，连续 1..N'),
  ('SHOT-TOTAL-MATCH',         'SHOT','BLOCK','声明总时长与实加不符，成片超时','totalSec=各镜时长之和'),
  ('SHOT-COUNT-MATCH',         'SHOT','BLOCK','声明镜数与实有镜数不符','shotCount=shots 长度'),
@@ -73,7 +73,7 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SHOT-CAM-MIX',             'SHOT','WARN','单机位整集，视角单调','≥2 种机位');
 
 -- P4-B2b：SHOT 50→70（10 BLOCK 卫生 + 10 WARN 调度）
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('SHOT-DLG-SPEAKER-NONEMPTY','SHOT','BLOCK','说话人空串，字幕轨无名','有 dialogue 必有非空 speaker'),
  ('SHOT-HOLDER-VAL-NONEMPTY','SHOT','BLOCK','持有者空串，道具去向不明','账本值非空'),
  ('SHOT-TRANS-STR-TYPE',      'SHOT','BLOCK','转场空串占位，剪辑分支走错','transition 为 null 或非空串'),
@@ -96,7 +96,7 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SHOT-SCENE-CONTIGUOUS',    'SHOT','WARN','场景 A-B-A 回跳，空间混乱','场景块连续不回头');
 
 -- 资产判据 ASSET 8
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('ASSET-CHR-TRIVIEW',      'ASSET','BLOCK','角色缺三视图，侧背面无参考换脸','补 FRONT/SIDE/BACK 三视图并登记'),
  ('ASSET-IDENTITY-LOCK',    'ASSET','BLOCK','未带身份锁出图，配角换发型','出图携带 锚点+标志特征+发型'),
  ('ASSET-SCN-CONSISTENT',   'ASSET','BLOCK','场景沿用第一镜，整集报废','场景锚一致性比对，不一致 fail-closed'),
@@ -107,7 +107,7 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('ASSET-LIGHT-CONT',       'ASSET','WARN','跨镜光向跳变','命名光源跨镜延续');
 
 -- P4-B3：ASSET 8→32（14 BLOCK 登记卫生 + 10 WARN 登记质量）
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('ASSET-ANCHOR-TYPE-ENUM',   'ASSET','BLOCK','锚点类型野值，参考检索分支错','类型仅 CHR/SCN/PRP'),
  ('ASSET-ANCHOR-PREFIX-MATCH','ASSET','BLOCK','类型与锚点前缀错配，身份锁取错图','前缀与类型一致 @CHR_/@SCN_/@PRP_'),
  ('ASSET-ANCHOR-CODE-NO-WS',  'ASSET','BLOCK','锚点带空格，提示词注入断锚','锚点无空白字符'),
@@ -134,7 +134,7 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('ASSET-TRIVIEW-VIEW-ENUM',  'ASSET','WARN','视图野值，三视图检索 miss','视图仅 FRONT/SIDE/BACK');
 
 -- 剧本判据 SCRIPT 6
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('SCRIPT-SCENE-ANCHOR',    'SCRIPT','BLOCK','场次无场景锚，分镜无从引用','每场标注 @SCN 锚点'),
  ('SCRIPT-CHAR-REGISTERED', 'SCRIPT','BLOCK','出场角色未登记','出场角色全部用 @CHR 锚点'),
  ('SCRIPT-ONE-BEAT-PER-SCENE','SCRIPT','BLOCK','一场塞三个节拍，拆镜爆炸','一场一个核心节拍'),
@@ -143,7 +143,7 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SCRIPT-REVERSAL-POSITION','SCRIPT','WARN','反转太早，后段乏力','反转位建议后 1/3');
 
 -- P4-B4：SCRIPT 6→23（10 BLOCK 结构 + 7 WARN 质量）
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('SCRIPT-SCENE-NO-SEQ',      'SCRIPT','BLOCK','场号跳号，分镜配额错场','sceneNo=序位连续 1..N'),
  ('SCRIPT-SCENE-ANCHOR-FORMAT','SCRIPT','BLOCK','场景锚纯文本，参考检索 miss','统一 @SCN_ 前缀'),
  ('SCRIPT-CHARS-PREFIX',      'SCRIPT','BLOCK','角色纯文本名字，身份锁失效','chars 非空且全 @CHR_ 锚点'),
@@ -163,14 +163,14 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SCRIPT-REVERSAL-LAST-THIRD','SCRIPT','WARN','反转不在后 1/3，后段乏力','反转场位 ≥2N/3');
 
 -- 分集判据 EPISODE 4
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('EP-TOTAL-DURATION',      'EPISODE','BLOCK','要 60s 实际 52s/71s','合计严格等于目标，由求解器保证'),
  ('EP-SHOT-COUNT-RANGE',    'EPISODE','BLOCK','镜头数 8 或 27 超出可生成范围','12~20 镜'),
  ('EP-HOOK-FIRST-SHOT',     'EPISODE','BLOCK','首镜无钩子划走率高','首镜 3 秒内给冲突/悬念'),
  ('EP-CLIFFHANGER-LAST',    'EPISODE','WARN','尾镜无悬念，续看率低','尾镜留钩子');
 
 -- P4-B5：EPISODE 4→13（2 BLOCK 结构 + 7 WARN 节奏/收尾）
-INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
  ('EP-TARGET-POS',            'EPISODE','BLOCK','目标时长 0/负/与声明不符','targetSec>0 且 totalSec=targetSec'),
  ('EP-TRANS-COUNT',           'EPISODE','BLOCK','非首镜缺转场动机，剪辑分支错','转场数=镜数-1'),
  ('EP-DURATION-BUDGET',       'EPISODE','WARN','单集超 180s 成本与完播失衡','单集 ≤180s'),
@@ -206,7 +206,7 @@ INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
 SELECT 'asset', id, 0, 8000 FROM skill_block WHERE block_code='lighting-named-source';
 
 -- 演示资产锚点（青霄宗）
-INSERT INTO asset_anchor (project_id, anchor_code, anchor_type, identity_lock, lock_enabled, spec_text) VALUES
+INSERT OR IGNORE INTO asset_anchor (project_id, anchor_code, anchor_type, identity_lock, lock_enabled, spec_text) VALUES
  (1001, '@CHR_沈青梧', 'CHR', '{"marks":["左腕旧剑伤"],"hair":"束发木簪"}', 1, '17岁外门弟子，粗布灰袍打补丁，眉眼倔强，左腕旧剑伤，束发木簪'),
  (1001, '@CHR_赵衡',   'CHR', '{"marks":["金线滚边"],"hair":"高冠"}',       1, '内门首席，锦缎白袍金线滚边，傲慢薄唇，佩玉高冠'),
  (1001, '@CHR_长老',   'CHR', '{"marks":["白眉垂肩"],"hair":"白发"}',       1, '执法长老，玄色道袍，白眉垂肩，手持戒尺'),

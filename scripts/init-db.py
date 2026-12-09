@@ -280,12 +280,13 @@ def main() -> int:
     print(f"OK  规则块登记 {len(blocks)} 个")
 
     # seed（判据/绑定/价表按存在性跳过，保证幂等）
-    seeded = conn.execute("SELECT COUNT(*) FROM judge_rule").fetchone()[0]
+    # 守卫用 seed 基线判据而非总数：P4 迁移先于 seed 灌 102 条，新库总数非 0 会误跳 seed（P1 容器首启踩坑）
+    seeded = conn.execute("SELECT COUNT(*) FROM judge_rule WHERE rule_code='SHOT-ONE-ACTION'").fetchone()[0]
     if seeded == 0:
         conn.executescript((ROOT / "data" / "seed.sql").read_text(encoding="utf-8"))
         print("OK  seed.sql 执行完成")
     else:
-        print(f"SKIP 已有 {seeded} 条判据，跳过 seed")
+        print(f"SKIP 已有 seed 基线判据，跳过 seed")
 
     # R6-1 评测种子独立守卫（旧库升级补 14 条用例）
     ev = conn.execute("SELECT COUNT(*) FROM eval_suite").fetchone()[0]

@@ -13,8 +13,8 @@ from fastapi import HTTPException
 ROOT = Path(__file__).resolve().parents[2]
 FFMPEG = os.environ.get("HUANMU_FFMPEG", r"D:\dev\software\FFmpeg\ffmpeg.exe")
 FFPROBE = os.environ.get("HUANMU_FFPROBE", r"D:\dev\software\FFmpeg\ffprobe.exe")
-FONT = "C\\\\:/Windows/Fonts/msyh.ttc"   # 滤镜选项层需双反斜杠转义盘符冒号（6.1.1 实测）
-DB = ROOT / "data" / "manju.db"
+FONT = os.environ.get("HUANMU_FONT", "C\\\\:/Windows/Fonts/msyh.ttc")   # 滤镜选项层需双反斜杠转义盘符冒号（6.1.1 实测）；容器经 HUANMU_FONT 注入
+DB = Path(os.environ.get("HUANMU_DB", str(ROOT / "data" / "manju.db")))
 W, H, FPS = 640, 360, 24
 
 

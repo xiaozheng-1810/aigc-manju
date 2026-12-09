@@ -1,0 +1,11 @@
+# P1 验收 override：宿主机 8080/8001 已被本机开发服务占用，验收栈改用 18080/18001/18081
+services:
+  control-plane:
+    ports: !override
+      - "18080:8080"
+  media-gateway:
+    ports: !override
+      - "18001:8001"
+  nginx:
+    ports: !override
+      - "18081:80"

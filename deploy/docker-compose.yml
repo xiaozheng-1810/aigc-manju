@@ -8,12 +8,15 @@ services:
     volumes:
       - ../data:/app/data
       - ../skills:/app/skills
+      - db-data:/app/db
     environment:
-      SPRING_DATASOURCE_URL: jdbc:sqlite:/app/data/manju.db
+      SPRING_DATASOURCE_URL: jdbc:sqlite:/app/db/manju.db
+      HUANMU_DB: /app/db/manju.db
       HUANMU_AGENT_PYTHON: /app/agent-runtime/.venv/bin/python
       HUANMU_AGENT_CWD: /app/agent-runtime
       HUANMU_CONTRACTS_DIR: /app/contracts
       HUANMU_MEDIA_GATEWAYURL: http://media-gateway:8001
+      # 排障 agent 子进程时打开：LOGGING_LEVEL_COM_HUANMU_CONTROL_AGENT: DEBUG
     depends_on:
       - media-gateway
 
@@ -25,7 +28,12 @@ services:
       - "8001:8001"
     volumes:
       - ../data:/app/data
+      - db-data:/app/db
     environment:
+      HUANMU_DB: /app/db/manju.db
+      HUANMU_FFMPEG: ffmpeg
+      HUANMU_FFPROBE: ffprobe
+      HUANMU_FONT: /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
       HUANMU_PROVIDER_IMAGE: mock
       HUANMU_PROVIDER_VIDEO: mock
       HUANMU_PROVIDER_AUDIO: mock
@@ -40,3 +48,6 @@ services:
     depends_on:
       - control-plane
       - media-gateway
+
+volumes:
+  db-data:

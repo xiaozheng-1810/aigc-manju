@@ -6,13 +6,16 @@ RUN mvn -s scripts/maven-settings.xml -f control-plane/pom.xml -q -DskipTests pa
 
 FROM eclipse-temurin:17-jre
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# 国内网络适配：python-build-standalone 走 npmmirror、pypi 走阿里源
+ENV UV_PYTHON_INSTALL_MIRROR=https://registry.npmmirror.com/-/binary/python-build-standalone
+ENV UV_DEFAULT_INDEX=https://mirrors.aliyun.com/pypi/simple/
 RUN uv python install 3.14
 COPY --from=build /src/control-plane/target/*.jar /app/app.jar
 COPY agent-runtime /app/agent-runtime
 COPY contracts /app/contracts
 COPY skills /app/skills
 COPY scripts/init-db.py /app/scripts/init-db.py
-COPY data/schema.sqlite.sql data/seed.sql data/seed-eval.sql /app/data/
+COPY data/schema.sqlite.sql data/seed.sql data/seed-eval.sql data/seed-eval-p6.sql /app/data/
 WORKDIR /app/agent-runtime
 RUN uv sync
 WORKDIR /app

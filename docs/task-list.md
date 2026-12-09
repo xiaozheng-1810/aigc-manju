@@ -41,7 +41,7 @@
 
 | # | 任务 | 改动点 | 验收 |
 |---|---|---|---|
-| P1 | Docker Compose 单机部署 | nginx 静态+反代、control-plane/media-gateway/studio-web 三容器、agent 子进程池、持久卷（SQLite WAL/产物/skills） | compose up 后全矩阵绿 |
+| P1 | Docker Compose 单机部署 ✅ | nginx 静态+反代、control-plane/media-gateway 三容器、agent 子进程池、DB 本地卷+产物 bind | compose up 后冒烟 5 断言 ALL PASS ✅ |
 | P2 | 公网部署 + 多用户权限 | 认证/项目隔离/行级权限 | 多用户并发运行账本不串 |
 | P3 | MCP server 实装 ✅ | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 ✅ mcp-smoke |
 | P4 | 判据 36→138 | SHOT/ASSET/SCRIPT/EPISODE 四族补全 | 每条带事故来源+改法，参数化测试绿 |
@@ -89,7 +89,7 @@ T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查
 2. 17 路由接真实 API（对照原型 picker 规范）；build + live 冒烟绿
 
 ### 二期首四件（P1/P3/P4/P6）
-1. ⏸ P1：本机未装 docker，compose up 无法验收；装 docker 或云主机评估后再动（`deploy/docker-compose.yml` 三容器+nginx+持久卷）
+1. ✅ P1：Docker Compose 三容器本机验收 ALL PASS（`deploy/compose-acceptance.override.yml` 18080/18001/18081；DB 容器本地卷；ffmpeg 静态二进制+wqy 字体；seed 守卫改基线判据存在性防新库误跳）
 2. ✅ P3：`mcp-server/server.py` stdio 6 tool（run_create/run_gate/run_view/estimate/eval_run/produce）；`scripts/mcp-smoke.py` 外部客户端一次生产 SUCCEEDED+成片+estimate 62+eval PASS
 3. ✅ P4：判据 36→138 五批补全（B1 SHOT18→30 / B2a 30→50 / B2b 50→70 / B3 ASSET8→32 / B4 SCRIPT6→23 / B5 EPISODE4→13），138 条分布验收测试绿；355 单测 / mock+真 r2r3 / eval 全绿
 4. ✅ P6：评测 1 套→20 套 108 条（seed-eval-p6.sql 19 新套 94 条，init-db 幂等灌库+旧例 UPDATE 迁移）；每套含 HOLDOUT；358 单测全绿 + e2e-r6 回归门 BLOCK 演练 ALL PASS

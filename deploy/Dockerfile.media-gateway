@@ -1,8 +1,16 @@
-# P1 媒体网关镜像：python 3.14 + uv 依赖 + FFmpeg（剪辑/抽帧/验时长）
+# P1 媒体网关镜像：python 3.14 + uv 依赖 + FFmpeg 静态二进制（剪辑/抽帧/验时长）
 FROM python:3.14-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+# 国内网络适配：ffmpeg/ffprobe 走 npmmirror 静态二进制（debian apt 的 llvm/mesa 依赖链经代理间歇卡死）
+RUN python -c "import urllib.request as u; [u.urlretrieve('https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.0/' + n, '/usr/local/bin/' + n) for n in ('ffmpeg-linux-x64', 'ffprobe-linux-x64')]" \
+    && mv /usr/local/bin/ffmpeg-linux-x64 /usr/local/bin/ffmpeg \
+    && mv /usr/local/bin/ffprobe-linux-x64 /usr/local/bin/ffprobe \
+    && chmod +x /usr/local/bin/ffmpeg /usr/local/bin/ffprobe \
+    && ffmpeg -version | head -1
+# 字幕 drawtext 需中文字体（容器无 Windows 字体）
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-wqy-zenhei \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+ENV UV_DEFAULT_INDEX=https://mirrors.aliyun.com/pypi/simple/
 COPY . /app
 WORKDIR /app/media-gateway
 RUN uv sync

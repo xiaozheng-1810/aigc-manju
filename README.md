@@ -60,7 +60,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/runs/<runNo>/gates
 ## 测试
 
 ```powershell
-cd agent-runtime; uv run pytest -q        # Python 358 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效/台词转换层 5/P4 五批 138 判据正反例+夹具守卫+分布验收/P6 二十套全绿+HOLDOUT 切分
+cd agent-runtime; uv run pytest -q        # Python 359 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效/台词转换层 5/P4 五批 138 判据正反例+夹具守卫+分布验收/P6 二十套全绿+HOLDOUT 切分/P1 新库首启 seed 守卫回归
 cd control-plane; & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test
                                           # Java 17 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成
 node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线冒烟
@@ -73,6 +73,10 @@ pwsh -File scripts/e2e-r6-smoke.ps1       # R6（26 断言）：评测 14 条基
 cd media-gateway; uv run pytest -q       # 24 条：视觉 7 + providers 6 + workers 4 + 并发不超扣 1 + 即梦适配器 6（并发需 :8080，离线自动 skip；视觉需 data/models）
 node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后端（REVISE + 两门放行 → DONE）
 python scripts/mcp-smoke.py               # P3：外部 Agent 经 MCP stdio 一次生产 + estimate + eval（需 :8080 + :8001）
+# P1 容器栈验收（Docker Desktop + WSL2；验收端口 18080/18001/18081 避开本机开发服务）：
+docker compose -f deploy/docker-compose.yml -f deploy/compose-acceptance.override.yml -p huanmu up -d --build
+& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd /d/dev/ideaWork/aigc-manju; HUANMU_SMOKE_BASE=http://127.0.0.1:18080 JQ_PY=/d/dev/sdk/python-3.14.6/python.exe bash deploy/compose-smoke.sh'
+                                          # 5 断言：建项目 → 编译分镜 → MEDIA SUCCEEDED → 成片落容器卷 → 评测回归门 PASS
 ```
 
 ## 进度（轮次制，每轮 tag 可回退）
@@ -102,7 +106,7 @@ python scripts/mcp-smoke.py               # P3：外部 Agent 经 MCP stdio 一�
 ## 边界与已知限制（一期）
 
 - mock 默认（确定性模板 + 固定种子）；文本真接已闭环：`HUANMU_LLM=real`（DeepSeek-V4.1-Flash）、`HUANMU_EVAL_JUDGE=deepseek`（思考模式留档）；即梦媒体通道适配器就绪、真实冒烟待积分充值；key 不入日志。
-- 本机演示 + git，不做公网部署；Docker Compose 二期（本机未装 docker，P1 顺延）。
+- 本机演示 + git，不做公网部署；Docker Compose 三容器（控制面/媒体网关/nginx）已于 P1 本机验收 ALL PASS（DB 走容器本地卷避 9p sqlite 锁；ffmpeg 静态二进制+中文字体入镜像）。
 - 规模数字（124 API / 4296 测试 / 28 规则块）为二期口径；判据 138 条（SHOT70/ASSET32/SCRIPT23/EPISODE13）已于 P4 五批达成；评测 20 套 108 条（每套含 HOLDOUT）已于 P6 达成；一期保底 19 API / 8 规则块。
 - SQLite 单机单写者；多用户权限二期；MCP server 已实装（P3，`mcp-server/server.py`）。
 - 崩溃钩子 `crashPoint`（run 输入）仅测试用：三点位 halt(93) + flag 闩一次性；生产路径不携带该字段即无影响。
