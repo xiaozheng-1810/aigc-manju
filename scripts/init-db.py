@@ -295,6 +295,12 @@ def main() -> int:
     else:
         print(f"SKIP 已有 {ev} 套评测，跳过 seed-eval")
 
+    # P6 评测扩套：19 新套 94 条（幂等，旧库升级补套）
+    conn.executescript((ROOT / "data" / "seed-eval-p6.sql").read_text(encoding="utf-8"))
+    n_suite = conn.execute("SELECT COUNT(*) FROM eval_suite").fetchone()[0]
+    n_case = conn.execute("SELECT COUNT(*) FROM eval_case").fetchone()[0]
+    print(f"OK  seed-eval-p6.sql 执行完成（累计 {n_suite} 套 {n_case} 条）")
+
     conn.commit()
     tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("project", "judge_rule", "skill_block", "task_type_binding", "price_table", "asset_anchor")}

@@ -146,6 +146,7 @@ aigc-manju/
 
 - **文本真接**（6f1b596）：`llm.py` real 分支走 DeepSeek-V4.1-Flash（`deepseek-flash`，生成非思考+temp0，Json Output）；`evalops.judge_case` deepseek 分支思考模式、rawJudge/reasoning 留档。开关 `HUANMU_LLM=real` / `HUANMU_EVAL_JUDGE=deepseek`，控制面重启载 env（子进程继承）。
 - **T3 实测（2026-12-09）**：real 环境 e2e-r2/r3 全绿（真剧本→FULL 12~20 镜→修订环→mock 媒体成片）；eval manju-core 14 条 verdict=PASS、deepseek judge 0.93/0.25 与 mock 基线逐条 SAME（区分度复现）。
+- **P6 实测（2026-12-09）**：`seed-eval-p6.sql` 19 新套 94 条，init-db 无条件 executescript（uk_suite_case 幂等）+ 旧例 input/expect UPDATE 迁移；20 套 108 条全绿、每套含 HOLDOUT，e2e-r6 BLOCK 演练 ALL PASS。踩坑：solver 目标硬界 20~97s、单镜 4~15s（越界抛 ValueError 走 error 期望）；asset 族默认预算=min(binding)=8000 装不下必带块（须显式 16000），置首块为 prop-continuity 而非 identity-lock；`judge_case` 返回的 passed 语义是"判分与期望一致"，不是判分本身过线。
 - **真模型越界台词坑**：real 剧本 dialogue.line 超 22 字契约 → `Storyboard.model_validate` 整稿拒（fail-closed 生效但链路断）。修法双层：① real prompt 加硬约束句「dialogue.line 每句≤22字（含标点）」；② compile 转换层 `_fit_line` 兜底截断（限内标点优先、保留≥8字、无标点硬截），修复留痕进 compile note「转换层台词截断:shotN」。mock 路径零影响；单测 `tests/test_dialogue_fit.py` 5 条。
 - **媒体口子预留（T1⏸）**：`media_gateway/jimeng.py` 三通道适配器+五实测规则+余额预检冒烟脚本就绪；阻塞于即梦积分（余额 2）与 Seedream 5.5 付费 VIP 门；充值后 `pwsh -File scripts/e2e-real-smoke.ps1` 复跑即闭环。价表实测回写：jimeng-video per_sec 2、jimeng-image per_image 3（Lite 2K 报价）、TTS 1/句（待 AUDIO 通道实装）。
 - **排障口径**：agent stderr 仅 DEBUG 级（`LOGGING_LEVEL_COM_HUANMU_CONTROL_AGENT=DEBUG`）；业务失败 msg 不进控制面 WARN，手工投信封（idempotencyKey 须 64 位 hex）可复现拿 error.message；网关/控制面死了先探活再归因（本次 r2 MEDIA 失败实为 8001 无监听）。

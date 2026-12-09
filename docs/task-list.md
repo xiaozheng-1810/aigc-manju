@@ -46,7 +46,7 @@
 | P3 | MCP server 实装 ✅ | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 ✅ mcp-smoke |
 | P4 | 判据 36→138 | SHOT/ASSET/SCRIPT/EPISODE 四族补全 | 每条带事故来源+改法，参数化测试绿 |
 | P5 | 规则块 8→28 + 绑定扩 | skills/L1 新块 front-matter 齐全 | 装配器预算/置首尾断言扩族绿 |
-| P6 | 评测 1 套→20 套 + HOLDOUT 门 | DEV/HOLDOUT _split 治理、judge 生产校准 | 回归门 BLOCK 演练绿 |
+| P6 | 评测 1 套→20 套 + HOLDOUT 门 ✅ | DEV/HOLDOUT _split 治理、judge 生产校准 | 20 套 108 条全绿 + 回归门 BLOCK 演练绿 ✅ |
 | P7 | API 19→124 | 按 development.md 接口表补全 | 契约双向校验绿 |
 | P8 | faster-whisper 语音校对 | AUDIO 质量门（台词/音频对齐） | 校对报告入判据 |
 | P9 | RapidOCR 画面文字检查 | 字幕/角标/水印 OCR 门 | 入判据 |
@@ -92,4 +92,4 @@ T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查
 1. ⏸ P1：本机未装 docker，compose up 无法验收；装 docker 或云主机评估后再动（`deploy/docker-compose.yml` 三容器+nginx+持久卷）
 2. ✅ P3：`mcp-server/server.py` stdio 6 tool（run_create/run_gate/run_view/estimate/eval_run/produce）；`scripts/mcp-smoke.py` 外部客户端一次生产 SUCCEEDED+成片+estimate 62+eval PASS
 3. ✅ P4：判据 36→138 五批补全（B1 SHOT18→30 / B2a 30→50 / B2b 50→70 / B3 ASSET8→32 / B4 SCRIPT6→23 / B5 EPISODE4→13），138 条分布验收测试绿；355 单测 / mock+真 r2r3 / eval 全绿
-4. ⏳ P6：评测套扩到 20 + HOLDOUT 门启用；BLOCK 演练绿
+4. ✅ P6：评测 1 套→20 套 108 条（seed-eval-p6.sql 19 新套 94 条，init-db 幂等灌库+旧例 UPDATE 迁移）；每套含 HOLDOUT；358 单测全绿 + e2e-r6 回归门 BLOCK 演练 ALL PASS
