@@ -32,7 +32,7 @@ media-gateway (FastAPI :8001, R2)  ·  eval-runner (pytest, R6)
 
 ```powershell
 pwsh -File scripts/env-check.ps1          # 1) 环境自检（8 项全 PASS）
-python scripts/init-db.py                 # 2) 建库：25 张表 + 36 判据 + 8 规则块 + 1 套 14 条评测 + 种子（幂等，旧库自动迁移）
+python scripts/init-db.py                 # 2) 建库：25 张表 + 68 判据 + 8 规则块 + 1 套 14 条评测 + 种子（幂等，旧库自动迁移）
 pwsh -File scripts/fetch-models.ps1       # 3) YuNet/SFace 人脸模型（R4 视觉度量需要；挂代理下载，落 data/models/）
 cd agent-runtime; uv sync; cd ..          # 4) Python 依赖（清华源可选 $env:UV_DEFAULT_INDEX）
 
@@ -60,7 +60,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/runs/<runNo>/gates
 ## 测试
 
 ```powershell
-cd agent-runtime; uv run pytest -q        # Python 238 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效/台词转换层 5
+cd agent-runtime; uv run pytest -q        # Python 274 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效/台词转换层 5/P4-B1 12 组/P4-B2a 20 组+夹具守卫
 cd control-plane; & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test
                                           # Java 17 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成
 node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线冒烟

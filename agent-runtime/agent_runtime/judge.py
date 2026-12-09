@@ -1,4 +1,4 @@
-"""机械判据引擎（R3-4）：分镜阶段评估 SHOT(18) + EPISODE(4) + ASSET 接续类(3)。
+"""机械判据引擎（R3-4）：分镜阶段评估 SHOT(50) + EPISODE(4) + ASSET 接续类(3)。
 fail-closed：范围内无求值器的判据一律 FAIL（缺证据即拦），不放行。
 ASSET 人脸/三视图类与 SCRIPT 类在后续阶段（R4/剧本门）评估，不在本阶段范围。
 WARN 级失败不阻塞（status 仍 ok），但逐条上报。
@@ -204,6 +204,8 @@ def r_prop_ledger(c: Ctx, s: dict) -> tuple[bool, str]:
     if s["shotNo"] == 1:
         return True, "首镜建立账本"
     prev = c.shot(s["shotNo"] - 1)
+    if prev is None:
+        return False, "缺前镜，账本无法接续"
     cur, before = s.get("propHolder", {}), prev.get("propHolder", {})
     breaks = []
     for prop, holder in cur.items():
@@ -308,6 +310,142 @@ def r_holder_enum(c: Ctx, s: dict) -> tuple[bool, str]:
     return not bad, ",".join(bad) or "持有者取值合规"
 
 
+# ---------- P4-B2a：SHOT 30→50（10 BLOCK 结构类 + 10 WARN 质量类） ----------
+
+def r_no_seq(c: Ctx, s: dict) -> tuple[bool, str]:
+    idx = next((i for i, x in enumerate(c.shots) if x.get("shotNo") == s["shotNo"]), -1)
+    ok = s["shotNo"] == idx + 1
+    return ok, f"镜号 {s['shotNo']} / 序位 {idx + 1}"
+
+
+def r_total_match(c: Ctx, s: dict) -> tuple[bool, str]:
+    total = sum(x.get("durationSec", 0) for x in c.shots)
+    declared = c.sb.get("totalSec", total)
+    ok = abs(declared - total) < 0.01
+    return ok, f"声明 {declared}s / 实加 {total}s"
+
+
+def r_count_match(c: Ctx, s: dict) -> tuple[bool, str]:
+    declared = c.sb.get("shotCount", len(c.shots))
+    ok = declared == len(c.shots)
+    return ok, f"声明 {declared} 镜 / 实有 {len(c.shots)} 镜"
+
+
+def r_genunit_contiguous(c: Ctx, s: dict) -> tuple[bool, str]:
+    units = sorted({x.get("genUnit", 0) for x in c.shots})
+    ok = units == list(range(1, len(units) + 1))
+    return ok, f"单元序列 {units}"
+
+
+def r_board_mode_enum(c: Ctx, s: dict) -> tuple[bool, str]:
+    v = c.sb.get("mode", "FULL")
+    return v in {"FULL", "SIMPLIFIED"}, v
+
+
+def r_episode_no_pos(c: Ctx, s: dict) -> tuple[bool, str]:
+    v = c.sb.get("episodeNo", 1)
+    ok = isinstance(v, int) and v >= 1
+    return ok, f"集号 {v}"
+
+
+def r_dlg_line_nonempty(c: Ctx, s: dict) -> tuple[bool, str]:
+    d = s.get("dialogue")
+    if not d:
+        return True, "本镜无台词"
+    ok = bool(str(d.get("line", "")).strip())
+    return ok, "台词非空" if ok else "台词为空串"
+
+
+def r_holder_keys_prp(c: Ctx, s: dict) -> tuple[bool, str]:
+    bad = [k for k in s.get("propHolder", {}) if not str(k).startswith("@PRP_")]
+    return not bad, ",".join(bad) or "道具键格式合规"
+
+
+def r_chars_prefix(c: Ctx, s: dict) -> tuple[bool, str]:
+    bad = [a for a in s.get("chars", []) if not str(a).startswith("@CHR_")]
+    return not bad, ",".join(bad) or "角色锚格式合规"
+
+
+def r_chars_registered_type(c: Ctx, s: dict) -> tuple[bool, str]:
+    bad = [a for a in s.get("chars", []) if c.registered.get(a) != "CHR"]
+    return not bad, ",".join(bad) or "角色锚均已登记为 CHR"
+
+
+def r_state_diff(c: Ctx, s: dict) -> tuple[bool, str]:
+    a, b = s.get("startState", ""), s.get("endState", "")
+    ok = bool(a) and bool(b) and a != b
+    return ok, "起止态有变化" if ok else "起止态相同或缺失"
+
+
+def _full(c: Ctx) -> bool:
+    return c.sb.get("mode", "FULL") == "FULL"
+
+
+def r_size_variety(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not _full(c):
+        return True, "演示口径不评景别丰富度"
+    n = len({x.get("shotSize") for x in c.shots})
+    return n >= 3, f"{n} 种景别"
+
+
+def r_mov_variety(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not _full(c):
+        return True, "演示口径不评运镜丰富度"
+    n = len({x.get("movement") for x in c.shots})
+    return n >= 2, f"{n} 种运镜"
+
+
+def r_static_ratio(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not _full(c) or not c.shots:
+        return True, "演示口径不评静止占比"
+    r = sum(1 for x in c.shots if x.get("movement") == "STATIC") / len(c.shots)
+    return r >= 0.4, f"静止镜占比 {r:.0%}"
+
+
+def r_dlg_ratio(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not _full(c) or not c.shots:
+        return True, "演示口径不评台词密度"
+    r = sum(1 for x in c.shots if x.get("dialogue")) / len(c.shots)
+    return 0.15 <= r <= 0.6, f"台词镜占比 {r:.0%}"
+
+
+def r_cu_ratio(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not c.shots:
+        return True, "无镜"
+    r = sum(1 for x in c.shots if x.get("shotSize") in {"CU", "ECU"}) / len(c.shots)
+    return r <= 0.5, f"特写占比 {r:.0%}"
+
+
+def r_dlg_punct(c: Ctx, s: dict) -> tuple[bool, str]:
+    d = s.get("dialogue")
+    if not d:
+        return True, "本镜无台词"
+    line = str(d.get("line", ""))
+    ok = bool(line) and line[-1] in "，。？！；…、"
+    return ok, f"台词收尾「{line[-1:] or '空'}」"
+
+
+def r_no4_same_size(c: Ctx, s: dict) -> tuple[bool, str]:
+    sizes = [x.get("shotSize") for x in c.shots]
+    run = best = 1
+    for i in range(1, len(sizes)):
+        run = run + 1 if sizes[i] == sizes[i - 1] else 1
+        best = max(best, run)
+    return best < 4, f"同景别最长连排 {best}"
+
+
+def r_duration_mean(c: Ctx, s: dict) -> tuple[bool, str]:
+    if not c.shots:
+        return True, "无镜"
+    m = sum(x.get("durationSec", 0) for x in c.shots) / len(c.shots)
+    return 4 <= m <= 10, f"均镜长 {m:.1f}s"
+
+
+def r_cam_mix(c: Ctx, s: dict) -> tuple[bool, str]:
+    n = len({x.get("camera") for x in c.shots})
+    return n >= 2, f"{n} 种机位"
+
+
 EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
     "SHOT-ONE-ACTION": r_one_action,
     "SHOT-ADJ-DUP-ACTION": r_adj_dup,
@@ -346,9 +484,35 @@ EVALUATORS: dict[str, Callable[[Ctx, dict], tuple[bool, str]]] = {
     "SHOT-LIGHT-LEN": r_light_len,
     "SHOT-SPEAKER-FORMAT": r_speaker_format,
     "SHOT-HOLDER-ENUM": r_holder_enum,
+    "SHOT-NO-SEQ": r_no_seq,
+    "SHOT-TOTAL-MATCH": r_total_match,
+    "SHOT-COUNT-MATCH": r_count_match,
+    "SHOT-GENUNIT-CONTIGUOUS": r_genunit_contiguous,
+    "SHOT-BOARD-MODE-ENUM": r_board_mode_enum,
+    "SHOT-EPISODE-NO-POS": r_episode_no_pos,
+    "SHOT-DLG-LINE-NONEMPTY": r_dlg_line_nonempty,
+    "SHOT-HOLDER-KEYS-PRP": r_holder_keys_prp,
+    "SHOT-CHARS-PREFIX": r_chars_prefix,
+    "SHOT-CHARS-REGISTERED-TYPE": r_chars_registered_type,
+    "SHOT-STATE-DIFF": r_state_diff,
+    "SHOT-SIZE-VARIETY": r_size_variety,
+    "SHOT-MOV-VARIETY": r_mov_variety,
+    "SHOT-STATIC-RATIO": r_static_ratio,
+    "SHOT-DLG-RATIO": r_dlg_ratio,
+    "SHOT-CU-RATIO": r_cu_ratio,
+    "SHOT-DLG-PUNCT": r_dlg_punct,
+    "SHOT-NO-4-SAME-SIZE": r_no4_same_size,
+    "SHOT-DURATION-MEAN": r_duration_mean,
+    "SHOT-CAM-MIX": r_cam_mix,
 }
 
 EP_RULES = {"EP-TOTAL-DURATION", "EP-SHOT-COUNT-RANGE", "EP-HOOK-FIRST-SHOT", "EP-CLIFFHANGER-LAST"}
+# 整稿级求值器只跑一次（其余逐镜）
+ONCE_RULES = EP_RULES | {
+    "SHOT-TOTAL-MATCH", "SHOT-COUNT-MATCH", "SHOT-GENUNIT-CONTIGUOUS", "SHOT-BOARD-MODE-ENUM",
+    "SHOT-EPISODE-NO-POS", "SHOT-SIZE-VARIETY", "SHOT-MOV-VARIETY", "SHOT-STATIC-RATIO",
+    "SHOT-DLG-RATIO", "SHOT-CU-RATIO", "SHOT-NO-4-SAME-SIZE", "SHOT-DURATION-MEAN", "SHOT-CAM-MIX",
+}
 
 
 def judge(sb: dict, project_id: int) -> JudgeReport:
@@ -360,7 +524,7 @@ def judge(sb: dict, project_id: int) -> JudgeReport:
     for rule in rules:
         code = rule["rule_code"]
         ev = EVALUATORS.get(code)
-        targets = [None] if code in EP_RULES else ctx.shots
+        targets = [None] if code in ONCE_RULES else ctx.shots
         for s in targets:
             if ev is None:
                 items.append(JudgeItem(rule=code, shotNo=s["shotNo"] if s else None, passed=False,
@@ -376,5 +540,8 @@ def judge(sb: dict, project_id: int) -> JudgeReport:
 def blocking_failed(report: JudgeReport) -> list[JudgeItem]:
     """BLOCK 级失败才拦（WARN 上报不阻塞）。severity 从规则表带出需另查，这里按编码表判定。"""
     warn_codes = {"SHOT-HAND-CLOSEUP", "SHOT-RHYTHM-VARIATION", "EP-CLIFFHANGER-LAST", "ASSET-LIGHT-CONT",
-                  "SHOT-ACTION-LEN", "SHOT-STATE-LEN", "SHOT-LIGHT-LEN", "SHOT-SPEAKER-FORMAT", "SHOT-HOLDER-ENUM"}
+                  "SHOT-ACTION-LEN", "SHOT-STATE-LEN", "SHOT-LIGHT-LEN", "SHOT-SPEAKER-FORMAT", "SHOT-HOLDER-ENUM",
+                  "SHOT-STATE-DIFF", "SHOT-SIZE-VARIETY", "SHOT-MOV-VARIETY", "SHOT-STATIC-RATIO",
+                  "SHOT-DLG-RATIO", "SHOT-CU-RATIO", "SHOT-DLG-PUNCT", "SHOT-NO-4-SAME-SIZE",
+                  "SHOT-DURATION-MEAN", "SHOT-CAM-MIX"}
     return [i for i in report.items if not i.passed and i.rule not in warn_codes]

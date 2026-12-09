@@ -33,7 +33,7 @@ def clean_sb(n: int = 3) -> dict[str, Any]:
             "endState": "沈青梧目光未离大殿方向" if i == n - 1 else f"沈青梧姿态收定于第{i + 1}级",
             "chars": ["@CHR_沈青梧"], "sceneAnchor": "@SCN_山门",
             "light": "主光:晨光自东侧逆", "propHolder": {},
-            "genUnit": 1 if n == 3 or i < 3 else 2,
+            "genUnit": i // 4 + 1,
             "transition": None if i == 0 else "情绪转折",
             "dialogue": {"speaker": "@CHR_沈青梧", "line": "这一剑，替我父亲还给你。"} if i == 0 else None,
         })

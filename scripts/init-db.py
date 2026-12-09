@@ -109,6 +109,35 @@ def main() -> int:
             "VALUES (?, 'SHOT', ?, ?, ?)", (code, sev, inc, fix))
     print("OK  迁移 judge_rule：P4-B1 SHOT 12 条（36→48）")
 
+    # 迁移：P4-B2a SHOT 判据 20 条（48→68）
+    p4b2a = [
+        ("SHOT-NO-SEQ", "BLOCK", "镜号跳号/重号，修订定位错镜", "镜号=序位，连续 1..N"),
+        ("SHOT-TOTAL-MATCH", "BLOCK", "声明总时长与实加不符，成片超时", "totalSec=各镜时长之和"),
+        ("SHOT-COUNT-MATCH", "BLOCK", "声明镜数与实有镜数不符", "shotCount=shots 长度"),
+        ("SHOT-GENUNIT-CONTIGUOUS", "BLOCK", "生成单元编号断档，批调度漏单元", "单元编号连续 1..K"),
+        ("SHOT-BOARD-MODE-ENUM", "BLOCK", "模式字段野值，下游分支走错", "mode 仅 FULL/SIMPLIFIED"),
+        ("SHOT-EPISODE-NO-POS", "BLOCK", "集号 0/负数，分集归档错乱", "episodeNo ≥1 整数"),
+        ("SHOT-DLG-LINE-NONEMPTY", "BLOCK", "台词空串占位，字幕轨空烧", "有 dialogue 必有非空 line"),
+        ("SHOT-HOLDER-KEYS-PRP", "BLOCK", "账本键写纯文本道具名，接续失效", "账本键仅 @PRP_ 锚点"),
+        ("SHOT-CHARS-PREFIX", "BLOCK", "角色写纯文本名字，身份锁失效", "角色仅 @CHR_ 锚点"),
+        ("SHOT-CHARS-REGISTERED-TYPE", "BLOCK", "角色锚登记成 SCN，参考图取错", "角色锚登记类型必须 CHR"),
+        ("SHOT-STATE-DIFF", "WARN", "起止态相同，镜头无信息增量", "起止态须有可见变化"),
+        ("SHOT-SIZE-VARIETY", "WARN", "整集景别单一，视觉疲劳", "FULL 口径 ≥3 种景别"),
+        ("SHOT-MOV-VARIETY", "WARN", "整集运镜单一，节奏呆板", "FULL 口径 ≥2 种运镜"),
+        ("SHOT-STATIC-RATIO", "WARN", "运镜过满，观众眩晕", "FULL 口径静止镜 ≥40%"),
+        ("SHOT-DLG-RATIO", "WARN", "台词过密/过疏，口播失衡", "FULL 口径台词镜 15%~60%"),
+        ("SHOT-CU-RATIO", "WARN", "特写过半，空间感丢失", "CU+ECU 占比 ≤50%"),
+        ("SHOT-DLG-PUNCT", "WARN", "台词无标点收尾，字幕断句错", "台词以标点收尾"),
+        ("SHOT-NO-4-SAME-SIZE", "WARN", "同景别四连排，剪辑跳切感", "同景别连排 <4"),
+        ("SHOT-DURATION-MEAN", "WARN", "均镜长过短/过长，节奏失衡", "均镜长 4~10s"),
+        ("SHOT-CAM-MIX", "WARN", "单机位整集，视角单调", "≥2 种机位"),
+    ]
+    for code, sev, inc, fix in p4b2a:
+        conn.execute(
+            "INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) "
+            "VALUES (?, 'SHOT', ?, ?, ?)", (code, sev, inc, fix))
+    print("OK  迁移 judge_rule：P4-B2a SHOT 20 条（48→68）")
+
     # 登记规则块
     blocks = sorted((ROOT / "skills" / "L1").glob("*.md"))
     if not blocks:

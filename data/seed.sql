@@ -1,6 +1,6 @@
 -- 幻暮 · 种子数据（演示题材：青霄宗 · 废柴觉醒）
 -- 执行顺序：schema.sqlite.sql -> scripts/init-db.py（登记 skills/L1 规则块，算 content_fp）-> 本文件
--- judge_rule 一期 36 + P4-B1 12 = 48 条（SHOT 30 / ASSET 8 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
+-- judge_rule 一期 36 + P4-B1 12 + P4-B2a 20 = 68 条（SHOT 50 / ASSET 8 / SCRIPT 6 / EPISODE 4），每条带事故来源与改法模板
 
 INSERT OR IGNORE INTO project (id, name, topic, genre, target_sec, budget_credit)
 VALUES (1001, '青霄宗·废柴觉醒', '外门弟子沈青梧受辱后觉醒上古剑脉，三日内逆转宗门大比', '修仙', 60, 600);
@@ -48,6 +48,29 @@ INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALU
  ('SHOT-LIGHT-LEN',         'SHOT','WARN','光源描述过长主光方向不明','光源 ≤20 字只留主光方向'),
  ('SHOT-SPEAKER-FORMAT',    'SHOT','WARN','说话人写纯文本名字，身份锁失效','说话人用 @CHR_ 锚点'),
  ('SHOT-HOLDER-ENUM',       'SHOT','WARN','道具持有者写"赵衡手中"账本无法解析','持有者仅 @CHR_ 锚点或"地面"');
+
+-- P4-B2a：SHOT 30→50（10 BLOCK 结构 + 10 WARN 质量）
+INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
+ ('SHOT-NO-SEQ',              'SHOT','BLOCK','镜号跳号/重号，修订定位错镜','镜号=序位，连续 1..N'),
+ ('SHOT-TOTAL-MATCH',         'SHOT','BLOCK','声明总时长与实加不符，成片超时','totalSec=各镜时长之和'),
+ ('SHOT-COUNT-MATCH',         'SHOT','BLOCK','声明镜数与实有镜数不符','shotCount=shots 长度'),
+ ('SHOT-GENUNIT-CONTIGUOUS',  'SHOT','BLOCK','生成单元编号断档，批调度漏单元','单元编号连续 1..K'),
+ ('SHOT-BOARD-MODE-ENUM',     'SHOT','BLOCK','模式字段野值，下游分支走错','mode 仅 FULL/SIMPLIFIED'),
+ ('SHOT-EPISODE-NO-POS',      'SHOT','BLOCK','集号 0/负数，分集归档错乱','episodeNo ≥1 整数'),
+ ('SHOT-DLG-LINE-NONEMPTY',   'SHOT','BLOCK','台词空串占位，字幕轨空烧','有 dialogue 必有非空 line'),
+ ('SHOT-HOLDER-KEYS-PRP',     'SHOT','BLOCK','账本键写纯文本道具名，接续失效','账本键仅 @PRP_ 锚点'),
+ ('SHOT-CHARS-PREFIX',        'SHOT','BLOCK','角色写纯文本名字，身份锁失效','角色仅 @CHR_ 锚点'),
+ ('SHOT-CHARS-REGISTERED-TYPE','SHOT','BLOCK','角色锚登记成 SCN，参考图取错','角色锚登记类型必须 CHR'),
+ ('SHOT-STATE-DIFF',          'SHOT','WARN','起止态相同，镜头无信息增量','起止态须有可见变化'),
+ ('SHOT-SIZE-VARIETY',        'SHOT','WARN','整集景别单一，视觉疲劳','FULL 口径 ≥3 种景别'),
+ ('SHOT-MOV-VARIETY',         'SHOT','WARN','整集运镜单一，节奏呆板','FULL 口径 ≥2 种运镜'),
+ ('SHOT-STATIC-RATIO',        'SHOT','WARN','运镜过满，观众眩晕','FULL 口径静止镜 ≥40%'),
+ ('SHOT-DLG-RATIO',           'SHOT','WARN','台词过密/过疏，口播失衡','FULL 口径台词镜 15%~60%'),
+ ('SHOT-CU-RATIO',            'SHOT','WARN','特写过半，空间感丢失','CU+ECU 占比 ≤50%'),
+ ('SHOT-DLG-PUNCT',           'SHOT','WARN','台词无标点收尾，字幕断句错','台词以标点收尾'),
+ ('SHOT-NO-4-SAME-SIZE',      'SHOT','WARN','同景别四连排，剪辑跳切感','同景别连排 <4'),
+ ('SHOT-DURATION-MEAN',       'SHOT','WARN','均镜长过短/过长，节奏失衡','均镜长 4~10s'),
+ ('SHOT-CAM-MIX',             'SHOT','WARN','单机位整集，视角单调','≥2 种机位');
 
 -- 资产判据 ASSET 8
 INSERT INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES
