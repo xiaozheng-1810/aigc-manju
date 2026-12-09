@@ -1,0 +1,42 @@
+services:
+  control-plane:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.control-plane
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../data:/app/data
+      - ../skills:/app/skills
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:sqlite:/app/data/manju.db
+      HUANMU_AGENT_PYTHON: /app/agent-runtime/.venv/bin/python
+      HUANMU_AGENT_CWD: /app/agent-runtime
+      HUANMU_CONTRACTS_DIR: /app/contracts
+      HUANMU_MEDIA_GATEWAYURL: http://media-gateway:8001
+    depends_on:
+      - media-gateway
+
+  media-gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.media-gateway
+    ports:
+      - "8001:8001"
+    volumes:
+      - ../data:/app/data
+    environment:
+      HUANMU_PROVIDER_IMAGE: mock
+      HUANMU_PROVIDER_VIDEO: mock
+      HUANMU_PROVIDER_AUDIO: mock
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8081:80"
+    volumes:
+      - ../prototype:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - control-plane
+      - media-gateway

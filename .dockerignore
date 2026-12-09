@@ -1,0 +1,9 @@
+.git
+**/.venv
+**/target
+**/node_modules
+data/runs
+data/models
+data/manju.db
+data/manju.db-wal
+data/manju.db-shm

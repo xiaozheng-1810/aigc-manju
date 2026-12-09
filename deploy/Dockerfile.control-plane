@@ -1,0 +1,22 @@
+# P1 控制面镜像：maven 构建 jar + uv 托管 Python 3.14 跑 agent 子进程（同容器子进程池）
+FROM maven:3.9-eclipse-temurin-17 AS build
+COPY . /src
+WORKDIR /src
+RUN mvn -s scripts/maven-settings.xml -f control-plane/pom.xml -q -DskipTests package
+
+FROM eclipse-temurin:17-jre
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+RUN uv python install 3.14
+COPY --from=build /src/control-plane/target/*.jar /app/app.jar
+COPY agent-runtime /app/agent-runtime
+COPY contracts /app/contracts
+COPY skills /app/skills
+COPY scripts/init-db.py /app/scripts/init-db.py
+COPY data/schema.sqlite.sql data/seed.sql data/seed-eval.sql /app/data/
+WORKDIR /app/agent-runtime
+RUN uv sync
+WORKDIR /app
+COPY deploy/entrypoint-control-plane.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+EXPOSE 8080
+ENTRYPOINT ["/entrypoint.sh"]
