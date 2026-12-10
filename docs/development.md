@@ -288,6 +288,7 @@ DDL 唯一事实源：`data/schema.sqlite.sql`（SQLite 方言；语义与规格
 - P6：`skills.assemble` 默认预算 = min(绑定块 budget_chars)，asset 族 8000 装不下必带块会抛 ValueError——用例显式传预算；solver 硬界单镜 4~15s、目标 20~97s，越界抛 ValueError（期望 error 而非 REVISE）；`judge_case` 的 passed 语义="判分与期望一致"，断言直接取 passed。
 - P1：Docker Desktop `com.docker.service` 停着报 unable to start（提权 Start-Service + Automatic）；WSL2 建 docker_data.vhdx 报 ERROR_INVALID_NAME 先 diskpart 预建 expandable VHDX；clash 只监听 loopback → netsh portproxy 0.0.0.0:7898→127.0.0.1:7897 + 防火墙放行，Desktop 代理填 vEthernet(WSL) host 侧 IP:7898（host.docker.internal 休眠换网解析到死 IP）；daemon.json registry-mirrors 国内源；apt 大依赖（ffmpeg 拖 llvm）本网络必卡 → npmmirror 静态 ffmpeg/ffprobe + fonts-wqy-zenhei 小 apt 包；sqlite 不放 Windows bind mount（9p 锁 disk I/O error）→ DB named volume、runs bind 共享；Git Bash smoke 要 MSYS_NO_PATHCONV=1 且 curl -d @body 用 cygpath -w；**新库 seed 守卫不能查 judge_rule 总数**（P4 迁移先插 102 条误判已 seed）→ 查基线判据 SHOT-ONE-ACTION 存在性，test_init_db_fresh.py 锁死新库+幂等二跑。
 - T6：studio-web（React 19 + Vite 6 + Tailwind 4 + React Query 5）17 路由 = 原型 16 页 + assets/:id；API 客户端 `src/api.js` 浏览器走 vite 代理（/api、/gw）、Node 冒烟走 env 直连，一份代码两端复用；**MEDIA 页选 run 不能取最新**——崩溃演练 run 有账本无 EDIT/无对账记录，要挑有 EDIT SUCCEEDED 的（recon 另挑差 0 的）；DagTemplates 实际 8 人工门（旧注释 9 是错的，ReadEndpointsTest 锁 17 节点/8 门）；网关 /media/file 只读预览路径 resolve 后锁死本 run media 目录防穿越。
+- 推送纪律：GitHub 直连被 reset，必须经用户 clash（7897）；**clash 内核归用户管，Agent 不代起/代杀/不占用**（曾手动起 verge-mihomo 占 7897 被纠偏）；`scripts/git-push.ps1` 只探测端口，内核没开就 exit 2 提示用户自开；隔夜休眠后 clash 内核可能不自启，推送前先探测。
 
 ## 7. 常用命令
 
