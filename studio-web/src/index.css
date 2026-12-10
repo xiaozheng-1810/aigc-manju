@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+body {
+  @apply bg-slate-950 text-slate-200 antialiased;
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}

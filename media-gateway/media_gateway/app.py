@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import vision
@@ -160,6 +161,16 @@ def query(req: QueryReq):
     book = ledger(run_dir(req.runNo))
     keys = req.keys or list(book)
     return {"tasks": [dict(book[k], key=k) for k in keys if k in book]}
+
+
+@app.get("/media/file")
+def media_file(runNo: str, name: str):
+    """T6：只读产物预览（成片/抽帧/配音）；路径锁死在本 run 的 media 目录内。"""
+    d = run_dir(runNo).resolve()
+    p = (d / name).resolve()
+    if not p.is_relative_to(d) or not p.is_file():
+        raise HTTPException(404, f"产物不存在: {runNo}/{name}")
+    return FileResponse(p)
 
 
 @app.post("/media/edit")

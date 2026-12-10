@@ -81,7 +81,8 @@ def main() -> int:
 
     # 迁移：R8 即梦价表行（旧库 seed 不重跑，独立守卫补行）
     for prov, ch, unit, rate in (("jimeng-image", "IMAGE", "per_image", 3),
-                                 ("jimeng-video", "VIDEO", "per_sec", 2)):
+                                 ("jimeng-video", "VIDEO", "per_sec", 2),
+                                 ("jimeng-audio", "AUDIO", "per_line", 1)):
         conn.execute(
             "INSERT INTO price_table (provider, channel, unit, credit_per_unit, effective_from) "
             "SELECT ?,?,?,?,'2026-12-08 00:00:00' WHERE NOT EXISTS "

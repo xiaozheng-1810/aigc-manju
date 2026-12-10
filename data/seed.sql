@@ -14,7 +14,8 @@ INSERT OR IGNORE INTO price_table (provider, channel, unit, credit_per_unit, eff
  ('gpt-image',  'IMAGE', 'per_image', 12, '2026-12-08 00:00:00'),
  ('seedance',   'VIDEO', 'per_clip',  19, '2026-12-08 00:00:00'),
  ('jimeng-image','IMAGE','per_image',  3, '2026-12-08 00:00:00'),  -- R8 实测：Seedream 5.0 Lite 2K 报价 3/张（5.5 付费 VIP 门）
- ('jimeng-video','VIDEO','per_sec',    2, '2026-12-08 00:00:00'); -- R8 实测：Seedance 1.0 Fast 720p 20 积分/10s
+ ('jimeng-video','VIDEO','per_sec',    2, '2026-12-08 00:00:00'), -- R8 实测：Seedance 1.0 Fast 720p 20 积分/10s
+ ('jimeng-audio','AUDIO','per_line',   1, '2026-12-08 00:00:00'); -- R8 实测：TTS 1 积分/句（voice ls 目录音色）
 
 -- 分镜判据 SHOT 18
 INSERT OR IGNORE INTO judge_rule (rule_code, scope, severity, incident_ref, fix_hint) VALUES

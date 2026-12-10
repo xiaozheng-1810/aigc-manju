@@ -1,4 +1,4 @@
-"""R8-T1 即梦 CLI 适配器：IMAGE(Seedream) / VIDEO(Seedance) 真供应商。
+"""R8-T1 即梦 CLI 适配器：IMAGE(Seedream) / VIDEO(Seedance) / AUDIO(TTS) 真供应商。
 
 实测规则（2026-12-08 手动链路摸出，见 docs/task-list.md T1）：
 ① Seedance 全系 t2v 时长下限 4s 整数步进 → 向上取整 max(4, ceil(durationSec))；
@@ -6,6 +6,10 @@
 ③ 报价阶段 error 5006（非会员 VIP 门）→ 模型兜底链换档（2.0 mini → 1.0 Fast）；
 ④ 计价按时长：Seedance 1.0 Fast 720p 实测 20 积分/10s = 2/s（价表 jimeng-video per_sec）；
 ⑤ 即梦水印在右下，一致性抽帧避开该区域（vision 侧口径）。
+AUDIO：voice ls 选音色（HUANMU_JIMENG_VOICE 可覆盖）→ node create audio --mode tts →
+下载后 ffmpeg 转 16k mono wav（与 mock 产物同口径）；价表 jimeng-audio per_line。
+element 主体参考：HUANMU_JIMENG_ELEMENTS={"faceKey":"nodeId"} 命中时 IMAGE 走 i2i、
+VIDEO 走 m2v，--ref node:<id> + 正文 {{node:<id>}} 占位（引用契约见 skill identity-and-references）。
 信封/账本/幂等/预占零改动：render 同步阻塞在 worker executor 内，Semaphore 封顶并发。
 """
 from __future__ import annotations
@@ -17,7 +21,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from .common import ffmpeg
+from .common import FFPROBE, ffmpeg
 from .providers import MockProvider
 
 CANVAS_NAME = "幻暮网关"
@@ -29,6 +33,7 @@ RESOLUTION = {"IMAGE": "2K", "VIDEO": "720p"}
 SANITIZE = {"沈青梧": "白衣剑修", "赵衡": "黑衣剑修", "长老": "灰袍长者",
             "青霄宗": "古老宗门", "玄铁令": "令牌", "断剑": "长剑"}
 _canvas_cache: str | None = None
+_voice_cache: tuple[str, str] | None = None
 
 
 class JimengError(RuntimeError):
@@ -91,17 +96,69 @@ def _quote_item_error(q: dict) -> int | None:
     return items[0].get("error", {}).get("code") if items and items[0].get("error") else None
 
 
+def element_ref(t: dict) -> str | None:
+    """faceKey → element 主体节点 ID（env JSON 映射）；未配置返回 None 走纯文生。"""
+    raw = os.environ.get("HUANMU_JIMENG_ELEMENTS")
+    if not raw or not t.get("faceKey"):
+        return None
+    try:
+        return (json.loads(raw) or {}).get(t["faceKey"])
+    except json.JSONDecodeError:
+        return None
+
+
+def voice_pick() -> tuple[str, str]:
+    """TTS 音色：env 覆盖优先；否则 voice ls 目录取首个带 voiceId 条目（缓存留痕）。"""
+    global _voice_cache
+    env = os.environ.get("HUANMU_JIMENG_VOICE")
+    if env:
+        return env, os.environ.get("HUANMU_JIMENG_VOICE_NAME", env)
+    if _voice_cache:
+        return _voice_cache
+    data = _cli(["voice", "ls"])
+    items = list(data.get("items") or [])
+    for m in (data.get("models") or {}).values():
+        items += list((m or {}).get("items") or [])
+    for it in items:
+        if it.get("voiceId"):
+            _voice_cache = (it["voiceId"], it.get("voiceName") or it["voiceId"])
+            return _voice_cache
+    raise JimengError(-1, "voice ls 目录无可用音色")
+
+
+def _probe_dur(path: Path) -> float:
+    p = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration",
+                        "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                       capture_output=True, text=True, timeout=60)
+    return round(float(p.stdout.strip()), 2) if p.returncode == 0 and p.stdout.strip() else 0.0
+
+
+def _run_wait(node_id: str, proj: str) -> dict:
+    run = _cli(["node", "run", "--node-id", node_id, "--project-id", proj,
+                "--wait", "--timeout", "8m"], timeout=560)
+    sid = (run.get("submission") or {}).get("submitId") or ((run.get("items") or [{}])[0].get("submitId"))
+    if sid:
+        w = _cli(["operation", "wait", sid, "--project-id", proj], timeout=560)
+        return (w.get("resources") or [{}])[0]
+    return ((run.get("node") or {}).get("resources") or [{}])[0]
+
+
 def _generate(channel: str, t: dict, prompt: str) -> tuple[str, dict, int | None]:
     """保存→报价(5006 换档)→run→20115 泛化重试一次。返回 (resourceId, 回执, 实际秒数)。"""
     proj = canvas_id()
+    elem = element_ref(t)
+    mode = ("i2i" if channel == "IMAGE" else "m2v") if elem else ("t2i" if channel == "IMAGE" else "t2v")
+    ref_args = ["--ref", f"node:{elem}"] if elem else []
+    if elem:
+        prompt = f"以 {{{{node:{elem}}}}} 为角色主体参考，" + prompt
     node_id = None
     for model in MODEL_CHAIN[channel]:
         dur = max(MODEL_MIN_SEC.get(model, 4), math.ceil(t["durationSec"])) if channel == "VIDEO" else None
         args = ["node", "create" if node_id is None else "edit", channel.lower(),
-                "--project-id", proj, "--mode", "t2v" if channel == "VIDEO" else "t2i",
+                "--project-id", proj, "--mode", mode,
                 "--model", model, "--resolution", RESOLUTION[channel],
                 "--ratio", "16:9", "--count", "1", "--prompt", prompt,
-                "--title", f"网关镜{t['shotNo']}"]
+                "--title", f"网关镜{t['shotNo']}", *ref_args]
         if node_id:
             args += ["--node-id", node_id]
         if dur:
@@ -115,23 +172,16 @@ def _generate(channel: str, t: dict, prompt: str) -> tuple[str, dict, int | None
     else:
         raise JimengError(5006, "模型兜底链全部 VIP 受限")
     for attempt in range(2):
-        run = _cli(["node", "run", "--node-id", node_id, "--project-id", proj,
-                    "--wait", "--timeout", "8m"], timeout=560)
-        sid = (run.get("submission") or {}).get("submitId") or ((run.get("items") or [{}])[0].get("submitId"))
-        if sid:
-            w = _cli(["operation", "wait", sid, "--project-id", proj], timeout=560)
-            res = (w.get("resources") or [{}])[0]
-        else:
-            res = ((run.get("node") or {}).get("resources") or [{}])[0]
+        res = _run_wait(node_id, proj)
         state = res.get("state") or res.get("status")
         if state in ("success", "succeeded", "SUCCEEDED"):
             return res["resourceId"], res, dur
         if res.get("errorCode") == 20115 and attempt == 0:   # 规则②：版权门泛化重试
             prompt = sanitize(prompt)
             _cli(["node", "edit", channel.lower(), "--node-id", node_id, "--project-id", proj,
-                  "--mode", "t2v" if channel == "VIDEO" else "t2i", "--prompt", prompt])
+                  "--mode", mode, "--prompt", prompt, *ref_args])
             continue
-        raise JimengError(res.get("errorCode"), res.get("message") or f"生成终态 {state} runKeys={list(run)} waitRes={res}", res)
+        raise JimengError(res.get("errorCode"), res.get("message") or f"生成终态 {state} waitRes={res}", res)
     raise JimengError(20115, "版权校验重试后仍失败")
 
 
@@ -141,8 +191,10 @@ class JimengProvider(MockProvider):
     real = True
 
     def render(self, d: Path, t: dict) -> dict:
+        if self.channel == "AUDIO":
+            return self._audio(d, t)
         if self.channel not in ("IMAGE", "VIDEO"):
-            raise NotImplementedError(f"jimeng {self.channel} 通道待接（AUDIO TTS 见 T1 余量）")
+            raise NotImplementedError(f"jimeng {self.channel} 通道待接（EDIT 走 /media/edit 整片任务）")
         prompt = _prompt(t)
         res_id, res, dur = _generate(self.channel, t, prompt)
         if self.channel == "IMAGE":
@@ -159,3 +211,37 @@ class JimengProvider(MockProvider):
         return {"file": base, "lastFrame": f"last{t['shotNo']}.png",
                 "jimengResourceId": res_id, "jimengCredits": res.get("creditsAmount"),
                 "durationSec": dur}
+
+    def _audio(self, d: Path, t: dict) -> dict:
+        """TTS：台词 → node create audio --mode tts → 下载转 16k mono wav（mock 同口径）。"""
+        line = ((t.get("dialogue") or {}).get("line") or "").strip()
+        if not line:
+            raise JimengError(2, "AUDIO 任务缺台词 line")
+        voice_id, voice_name = voice_pick()
+        proj = canvas_id()
+        args = ["node", "create", "audio", "--project-id", proj, "--mode", "tts",
+                "--voice-id", voice_id, "--prompt", line, "--title", f"网关镜{t['shotNo']}配音"]
+        node_id = _cli(args)["node"]["nodeId"]
+        q = _cli(["node", "quote", "--node-id", node_id, "--project-id", proj])
+        if _quote_item_error(q) == 5006:
+            raise JimengError(5006, "TTS 音色 VIP 受限（HUANMU_JIMENG_VOICE 换非会员音色）")
+        for attempt in range(2):
+            res = _run_wait(node_id, proj)
+            state = res.get("state") or res.get("status")
+            if state in ("success", "succeeded", "SUCCEEDED"):
+                break
+            if res.get("errorCode") == 20115 and attempt == 0:
+                line = sanitize(line)
+                _cli(["node", "edit", "audio", "--node-id", node_id, "--project-id", proj,
+                      "--mode", "tts", "--voice-id", voice_id, "--prompt", line])
+                continue
+            raise JimengError(res.get("errorCode"), res.get("message") or f"TTS 终态 {state}", res)
+        else:
+            raise JimengError(20115, "TTS 版权校验重试后仍失败")
+        src = d / f"shot{t['shotNo']}.dl"
+        _cli(["resource", "download", res["resourceId"], "--project-id", proj, "--output", str(src)])
+        base = f"shot{t['shotNo']}.wav"
+        ffmpeg(["-i", src.name, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", base], d)
+        return {"file": base, "durationSec": _probe_dur(d / base),
+                "jimengResourceId": res["resourceId"], "jimengCredits": res.get("creditsAmount"),
+                "voiceId": voice_id, "voiceName": voice_name}

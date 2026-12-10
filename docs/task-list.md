@@ -1,6 +1,6 @@
 # 幻暮任务清单（一期欠账 / 二期工程）
 
-基线：tags r0–r6；R8 文本=6f1b596、T1/T2=b344d85、T3/T4=2026-12-09 commit；一期验收矩阵全绿（Java 17 / Python 238 / 网关 24 / e2e r1–r6 / 前端实连 5 / 原型 16 页 / 环境自检 8 项）。
+基线：tags r0–r6；R8 文本=6f1b596、T1/T2=b344d85、T3/T4=2026-12-09 commit；一期验收矩阵全绿（Java 24 / Python 359 / 网关 29 / e2e r1–r6 / 前端实连 5 / 原型 16 页 / studio-web 17 路由 31 断言 / 环境自检 8 项）。
 口径：一期欠账 = 一期承诺内或可选加分但尚未收口；二期 = `requirements.md` §6 明确一期不做。
 每项含：改动点 / 验收 / 依赖。优先级 P0 > P1 > P2。
 
@@ -32,10 +32,10 @@
 - 验收：在线 16 页冒烟绿
 - 依赖：本地原型稳定
 
-### T6 R7 前端工程化（可选加分）【P2】
-- 改动：React 19 + Vite + Tailwind 4 + React Query，17 路由全接真实 API
-- 验收：build 过 + live 冒烟绿 + 原型交互不回退
-- 依赖：T1（媒体真链路可供前端展示）
+### T6 R7 前端工程化（可选加分）【P2】✅
+- 改动：React 19 + Vite + Tailwind 4 + React Query，17 路由全接真实 API（`studio-web/`；配套控制面 8 个只读 GET + 网关 /media/file）
+- 验收：build 过 ✅ + live 冒烟 31 断言绿 ✅ + 原型交互不回退 ✅（16 页冒烟 ALL OK）
+- 依赖：T1（媒体真链路可供前端展示）——mock 口径已验收，真链路展示待付费冒烟
 
 ## 二、二期工程（requirements.md §6 口径）
 
@@ -67,8 +67,9 @@ T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查
 3. ✅ `seed.sql` + `init-db.py` 迁移 jimeng 两行；`scripts/set-price.py` 校准回写
 4. ✅ `tests/test_jimeng_adapter.py` 6 条 fake-CLI 单测；网关 24 / Java 17 绿
 5. ⏸ `pwsh -File scripts/e2e-real-smoke.ps1`：代码就绪+余额预检；**阻塞于积分**（余额 2；前几轮解析失败在服务端已耗额度；Seedream 5.5 付费档 VIP 门 5006）→ 充值后复跑
-6. ⏳ 余量：AUDIO TTS 通道（voice ls 选音色→node create audio）、element 主体参考接一致性、e2e-r2/r5/r6 断言按 per_sec 口径复核
+6. ✅ 余量收口：AUDIO TTS 通道（voice ls 选音色→node create audio→转 16k wav，价表 jimeng-audio 1/句）、element 主体参考（HUANMU_JIMENG_ELEMENTS 映射→i2i/m2v + --ref + 正文占位）、fake-CLI 单测 10 条；e2e-r2/r5/r6 per_sec 口径复跑绿
 7. ⏳ commit + push（tag r8）——代码部分已提交，冒烟绿后补 tag
+8. ✅ T6 配套：控制面只读 8 GET（runs/anchors/suites/blocks/tokens/templates/storyboards/judge-rules）+ 网关 /media/file；Java 契约 7 条；studio-web 17 路由 live 31 断言
 
 ### T3 真实文本全链路
 1. ✅ `HUANMU_LLM=real` 控制面重启载 env；e2e-r2/r3 真实全绿（真剧本→FULL 编译→修订环→成片）；越界台词坑双层修（prompt 硬约束 + `_fit_line` 转换层截断留痕），单测 5 条
@@ -84,9 +85,9 @@ T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查
 1. ✅ vm 复发布 app_17khp91c60a（release finished）；`+export` 源码 sha256 与本地逐字一致（d63a5c61…）
 2. ✅ 16 页冒烟 ALL OK（本地）+ 在线源码哈希一致 ⇒ 在线等价绿；README 在线链接注记已更新
 
-### T6 R7 前端工程化（可选）
-1. `npm create vite@latest studio-web -- --template react-ts` + Tailwind 4 + React Query
-2. 17 路由接真实 API（对照原型 picker 规范）；build + live 冒烟绿
+### T6 R7 前端工程化（可选）✅
+1. ✅ `studio-web/`：Vite + react-ts + Tailwind 4 + React Query；17 路由（16 页 + assets/:id）接真实 API
+2. ✅ build 过 + `node scripts/studio-live-check.mjs` 31 断言 ALL PASS；原型 16 页冒烟不回退
 
 ### 二期首四件（P1/P3/P4/P6）
 1. ✅ P1：Docker Compose 三容器本机验收 ALL PASS（`deploy/compose-acceptance.override.yml` 18080/18001/18081；DB 容器本地卷；ffmpeg 静态二进制+wqy 字体；seed 守卫改基线判据存在性防新库误跳）

@@ -62,7 +62,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/runs/<runNo>/gates
 ```powershell
 cd agent-runtime; uv run pytest -q        # Python 359 条：契约/信封/指纹/内容 Agent/求解器性质 200 种子/判据 fixture/修订冻结/评测 14 参数化/装配器元数据与热生效/台词转换层 5/P4 五批 138 判据正反例+夹具守卫+分布验收/P6 二十套全绿+HOLDOUT 切分/P1 新库首启 seed 守卫回归
 cd control-plane; & 'D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd' -s ..\scripts\maven-settings.xml test
-                                          # Java 17 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成
+                                          # Java 24 条：状态机矩阵/幂等键/跨语言指纹/契约/真实子进程集成/T6 只读端点契约 7
 node scripts/prototype-smoke.mjs          # 前端 16 页 + LIVE/MOCK 时间线冒烟
 pwsh -File scripts/e2e-r1-smoke.ps1       # R1 API 冒烟（15 断言，需控制面 :8080）
 pwsh -File scripts/e2e-r2-smoke.ps1       # R2 全链路（16 断言，需 :8080 + :8001）：四阶段 → 真实成片 → 账本 97/97/0
@@ -70,8 +70,10 @@ pwsh -File scripts/e2e-r3-smoke.ps1       # R3（13 断言）：FULL 12~20 镜�
 pwsh -File scripts/e2e-r4-smoke.ps1       # R4（16 断言）：三视图登记 → 道具账本 → 真实余弦 → 换脸标红 → 无脸无法验证 → DAG 拦截
 pwsh -File scripts/e2e-r5-smoke.ps1       # R5（17 断言）：预估余额 → 样片 REVISE 退回分镜 → best-of-2 两笔取优 → AUDIO/EDIT 入账 → 对账 142 闭环 → 重复提交零扣费
 pwsh -File scripts/e2e-r6-smoke.ps1       # R6（26 断言）：评测 14 条基线 → 退步 BLOCK → md 热生效 → 崩溃三点位续跑不二次扣费 → 重复投递零扣费
-cd media-gateway; uv run pytest -q       # 24 条：视觉 7 + providers 6 + workers 4 + 并发不超扣 1 + 即梦适配器 6（并发需 :8080，离线自动 skip；视觉需 data/models）
+cd media-gateway; uv run pytest -q       # 29 条：视觉 7 + providers 6 + workers 4 + 并发不超扣 1 + 即梦适配器 10（AUDIO TTS/element 参考）+ 产物只读端点 1（并发需 :8080，离线自动 skip；视觉需 data/models）
 node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后端（REVISE + 两门放行 → DONE）
+node scripts/studio-live-check.mjs        # T6：studio-web 17 路由 live 冒烟 31 断言（需 :8080 + :8001）
+cd studio-web; npm install; npm run build # T6：React 19 + Vite + Tailwind 4 + React Query 工程化构建
 python scripts/mcp-smoke.py               # P3：外部 Agent 经 MCP stdio 一次生产 + estimate + eval（需 :8080 + :8001）
 # P1 容器栈验收（Docker Desktop + WSL2；验收端口 18080/18001/18081 避开本机开发服务）：
 docker compose -f deploy/docker-compose.yml -f deploy/compose-acceptance.override.yml -p huanmu up -d --build
@@ -107,7 +109,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/compose-acceptance.overrid
 
 - mock 默认（确定性模板 + 固定种子）；文本真接已闭环：`HUANMU_LLM=real`（DeepSeek-V4.1-Flash）、`HUANMU_EVAL_JUDGE=deepseek`（思考模式留档）；即梦媒体通道适配器就绪、真实冒烟待积分充值；key 不入日志。
 - 本机演示 + git，不做公网部署；Docker Compose 三容器（控制面/媒体网关/nginx）已于 P1 本机验收 ALL PASS（DB 走容器本地卷避 9p sqlite 锁；ffmpeg 静态二进制+中文字体入镜像）。
-- 规模数字（124 API / 4296 测试 / 28 规则块）为二期口径；判据 138 条（SHOT70/ASSET32/SCRIPT23/EPISODE13）已于 P4 五批达成；评测 20 套 108 条（每套含 HOLDOUT）已于 P6 达成；一期保底 19 API / 8 规则块。
+- 规模数字（124 API / 4296 测试 / 28 规则块）为二期口径；判据 138 条（SHOT70/ASSET32/SCRIPT23/EPISODE13）已于 P4 五批达成；评测 20 套 108 条（每套含 HOLDOUT）已于 P6 达成；一期保底 27 API（19 + T6 只读 8）/ 8 规则块；T6 前端工程化 studio-web（17 路由真 API）已验收。
 - SQLite 单机单写者；多用户权限二期；MCP server 已实装（P3，`mcp-server/server.py`）。
 - 崩溃钩子 `crashPoint`（run 输入）仅测试用：三点位 halt(93) + flag 闩一次性；生产路径不携带该字段即无影响。
 - 规则块 md 现读热生效；DB 登记指纹滞后时 `GET /api/skills/blocks/{code}` 标 `stale=true`，重跑 `init-db.py` 对齐。

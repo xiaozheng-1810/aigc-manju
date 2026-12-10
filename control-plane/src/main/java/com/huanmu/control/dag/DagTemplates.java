@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 四阶段 DAG 模板（一期 17 节点 / 9 人工门）。
+ * 四阶段 DAG 模板（一期 17 节点 / 8 人工门）。
  * R2：内容步骤路由真实 mock 子图；media.* 由 Java MediaService 直连网关（taskType 仅标记）。
  */
 public final class DagTemplates {
@@ -41,6 +41,11 @@ public final class DagTemplates {
         List<StepDef> defs = STAGES.get(stage);
         if (defs == null) throw new IllegalArgumentException("未知阶段: " + stage);
         return defs;
+    }
+
+    /** T6：流程模板只读暴露（前端 /flow 路由）。 */
+    public static Map<String, List<StepDef>> stages() {
+        return STAGES;
     }
 
     public static long gateCount(String stage) {
