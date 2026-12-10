@@ -66,10 +66,11 @@ T1+T2（媒体真链路闭环）→ T3（文本真链路闭环）→ T4（自查
 2. ✅ `common.price_row/clip_price` + `app.py` estimate/submit 按时长 + Java `priceRow/slotPrice/providerName` 环境选价
 3. ✅ `seed.sql` + `init-db.py` 迁移 jimeng 两行；`scripts/set-price.py` 校准回写
 4. ✅ `tests/test_jimeng_adapter.py` 6 条 fake-CLI 单测；网关 24 / Java 17 绿
-5. ⏸ `pwsh -File scripts/e2e-real-smoke.ps1`：代码就绪+余额预检；**阻塞于积分**（余额 2；前几轮解析失败在服务端已耗额度；Seedream 5.5 付费档 VIP 门 5006）→ 充值后复跑
+5. ⏸ `pwsh -File scripts/e2e-real-smoke.ps1`：三通道真渲染均已实测 SUCCEEDED 落盘（IMAGE/VIDEO=R8REAL-152628 扣 3+10；AUDIO=R8AUD-154257/154521 各扣 1，est=actual=jimeng=1），但**全脚本 ALL PASS 与真实锚点脸仍欠一次充值复跑**（本轮 40 积分窗口已用尽：13 冒烟 + 25 单测误泄 + 2 AUDIO 收尾）
 6. ✅ 余量收口：AUDIO TTS 通道（voice ls 选音色→node create audio→转 16k wav，价表 jimeng-audio 1/句）、element 主体参考（HUANMU_JIMENG_ELEMENTS 映射→i2i/m2v + --ref + 正文占位）、fake-CLI 单测 10 条；e2e-r2/r5/r6 per_sec 口径复跑绿
-7. ⏳ commit + push（tag r8）——代码部分已提交，冒烟绿后补 tag
+7. ⏳ commit + push：校准修复 + 收尾脚本 + 文档已提交推送；**tag r8 待全冒烟绿后补**（未打）
 8. ✅ T6 配套：控制面只读 8 GET（runs/anchors/suites/blocks/tokens/templates/storyboards/judge-rules）+ 网关 /media/file；Java 契约 7 条；studio-web 17 路由 live 31 断言
+9. ✅ est/actual 口径修复：`clip_price` jimeng-video 5s 下限、workers actualCredit 取 jimengCredits、`_credits` resource get 补查；并发用例加 real 模式保险丝；网关 29 单测 + studio 31 断言绿
 
 ### T3 真实文本全链路
 1. ✅ `HUANMU_LLM=real` 控制面重启载 env；e2e-r2/r3 真实全绿（真剧本→FULL 编译→修订环→成片）；越界台词坑双层修（prompt 硬约束 + `_fit_line` 转换层截断留痕），单测 5 条

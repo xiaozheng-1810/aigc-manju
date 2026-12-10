@@ -70,7 +70,7 @@ pwsh -File scripts/e2e-r3-smoke.ps1       # R3（13 断言）：FULL 12~20 镜�
 pwsh -File scripts/e2e-r4-smoke.ps1       # R4（16 断言）：三视图登记 → 道具账本 → 真实余弦 → 换脸标红 → 无脸无法验证 → DAG 拦截
 pwsh -File scripts/e2e-r5-smoke.ps1       # R5（17 断言）：预估余额 → 样片 REVISE 退回分镜 → best-of-2 两笔取优 → AUDIO/EDIT 入账 → 对账 142 闭环 → 重复提交零扣费
 pwsh -File scripts/e2e-r6-smoke.ps1       # R6（26 断言）：评测 14 条基线 → 退步 BLOCK → md 热生效 → 崩溃三点位续跑不二次扣费 → 重复投递零扣费
-cd media-gateway; uv run pytest -q       # 29 条：视觉 7 + providers 6 + workers 4 + 并发不超扣 1 + 即梦适配器 10（AUDIO TTS/element 参考）+ 产物只读端点 1（并发需 :8080，离线自动 skip；视觉需 data/models）
+cd media-gateway; uv run pytest -q       # 29 条：视觉 7 + providers 6 + workers 4 + 并发不超扣 1 + 即梦适配器 10（AUDIO TTS/element 参考）+ 产物只读端点 1（并发需 :8080 且网关 mock，否则自动 skip——real 模式会真扣积分；视觉需 data/models）
 node scripts/frontend-live-check.mjs      # 原型 API 代码原样连真实后端（REVISE + 两门放行 → DONE）
 node scripts/studio-live-check.mjs        # T6：studio-web 17 路由 live 冒烟 31 断言（需 :8080 + :8001）
 cd studio-web; npm install; npm run build # T6：React 19 + Vite + Tailwind 4 + React Query 工程化构建

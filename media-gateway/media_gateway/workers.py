@@ -87,7 +87,11 @@ class WorkerPool:
                 cur = book.get(rec["key"], rec)
                 cur.update(extra)
                 cur["status"] = status
-                cur["actualCredit"] = cur.get("estCredit", 0) if status == "SUCCEEDED" else 0
+                if status == "SUCCEEDED":
+                    jc = cur.get("jimengCredits")          # 真供应商以即梦侧快照为准，mock 回退估价
+                    cur["actualCredit"] = jc if jc is not None else cur.get("estCredit", 0)
+                else:
+                    cur["actualCredit"] = 0
                 book[rec["key"]] = cur
                 save_ledger(d, book)
                 self.queued.discard(rec["key"])

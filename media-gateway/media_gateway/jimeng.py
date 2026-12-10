@@ -143,6 +143,14 @@ def _run_wait(node_id: str, proj: str) -> dict:
     return ((run.get("node") or {}).get("resources") or [{}])[0]
 
 
+def _credits(res: dict, res_id: str, proj: str):
+    """即梦侧积分快照：wait 回执缺 creditsAmount 时按 skill 定向补查 resource get（只读）。"""
+    c = res.get("creditsAmount")
+    if c is not None:
+        return c
+    return _cli(["resource", "get", res_id, "--project-id", proj]).get("creditsAmount")
+
+
 def _generate(channel: str, t: dict, prompt: str) -> tuple[str, dict, int | None]:
     """保存→报价(5006 换档)→run→20115 泛化重试一次。返回 (resourceId, 回执, 实际秒数)。"""
     proj = canvas_id()
@@ -202,14 +210,14 @@ class JimengProvider(MockProvider):
             _cli(["resource", "download", res_id, "--project-id", canvas_id(),
                   "--output", str(d / base)])
             return {"file": base, "faceKey": t.get("faceKey"),
-                    "jimengResourceId": res_id, "jimengCredits": res.get("creditsAmount")}
+                    "jimengResourceId": res_id, "jimengCredits": _credits(res, res_id, canvas_id())}
         base = f"shot{t['shotNo']}.mp4"
         _cli(["resource", "download", res_id, "--project-id", canvas_id(),
               "--output", str(d / base)])
         ffmpeg(["-sseof", "-0.2", "-i", base, "-update", "1", "-frames:v", "1",
                 f"last{t['shotNo']}.png"], d)
         return {"file": base, "lastFrame": f"last{t['shotNo']}.png",
-                "jimengResourceId": res_id, "jimengCredits": res.get("creditsAmount"),
+                "jimengResourceId": res_id, "jimengCredits": _credits(res, res_id, canvas_id()),
                 "durationSec": dur}
 
     def _audio(self, d: Path, t: dict) -> dict:
@@ -243,5 +251,6 @@ class JimengProvider(MockProvider):
         base = f"shot{t['shotNo']}.wav"
         ffmpeg(["-i", src.name, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", base], d)
         return {"file": base, "durationSec": _probe_dur(d / base),
-                "jimengResourceId": res["resourceId"], "jimengCredits": res.get("creditsAmount"),
+                "jimengResourceId": res["resourceId"],
+                "jimengCredits": _credits(res, res["resourceId"], proj),
                 "voiceId": voice_id, "voiceName": voice_name}

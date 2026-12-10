@@ -14,7 +14,7 @@ function Stop-Gw {
 function Start-Gw([string]$mode) {
   Stop-Gw
   $launcher = "$env:TEMP\gw-launch-$mode.ps1"
-  $envline = if ($mode -eq 'jimeng') { '$env:HUANMU_PROVIDER_IMAGE="jimeng"; $env:HUANMU_PROVIDER_VIDEO="jimeng"' } else { 'Remove-Item Env:HUANMU_PROVIDER_IMAGE,Env:HUANMU_PROVIDER_VIDEO -ErrorAction SilentlyContinue' }
+  $envline = if ($mode -eq 'jimeng') { '$env:HUANMU_PROVIDER_IMAGE="jimeng"; $env:HUANMU_PROVIDER_VIDEO="jimeng"; $env:HUANMU_PROVIDER_AUDIO="jimeng"' } else { 'Remove-Item Env:HUANMU_PROVIDER_IMAGE,Env:HUANMU_PROVIDER_VIDEO,Env:HUANMU_PROVIDER_AUDIO -ErrorAction SilentlyContinue' }
   $text = @"
 $envline
 Set-Location '$root\media-gateway'
@@ -30,9 +30,9 @@ Set-Location '$root\media-gateway'
 }
 
 $h = Start-Gw 'jimeng'
-Assert ($h.mode -eq 'real') "网关切 real：$($h.providers.IMAGE)/$($h.providers.VIDEO)"
+Assert ($h.mode -eq 'real') "网关切 real：$($h.providers.IMAGE)/$($h.providers.VIDEO)/$($h.providers.AUDIO)"
 $bal = (dreamina-canvas auth account --format json | ConvertFrom-Json).data.availableCredits
-if ([int]$bal -lt 10) { "FAIL  积分余额 $bal < 10（VIDEO 5s×2），先充值再跑；本次不提交不扣费"; exit 1 }
+if ([int]$bal -lt 17) { "FAIL  积分余额 $bal < 17（图 3 + 视频 10 + 配音 1 + 锚点 3），先充值再跑；本次不提交不扣费"; exit 1 }
 
 $run = 'R8REAL-' + (Get-Date -Format 'HHmmss')
 $k1 = "$run-img"; $k2 = "$run-vid"; $k3 = "$run-aud"

@@ -41,10 +41,14 @@ def price(channel: str, provider: str = None) -> float:
 
 
 def clip_price(channel: str, provider: str, duration_sec: float) -> float:
-    """R8-T2：per_sec 供应商按时长计价（Seedance 下限 4s 整数步进）；其余按件。"""
+    """R8-T2：per_sec 供应商按时长计价（Seedance 下限 4s 整数步进）；其余按件。
+    jimeng-video 实测：非 VIP 时 2.0 mini 撞 5006 回退 1.0 Fast（下限 5s），估价按 5s 下限口径。"""
     import math
     rate, unit = price_row(channel, provider)
-    return rate * max(4, math.ceil(duration_sec)) if unit == "per_sec" else rate
+    if unit != "per_sec":
+        return rate
+    floor = 5 if provider == "jimeng-video" else 4
+    return rate * max(floor, math.ceil(duration_sec))
 
 
 def ffmpeg(args: list[str], cwd: Path) -> None:

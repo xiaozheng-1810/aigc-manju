@@ -1,6 +1,7 @@
 """R5-8 并发不超扣：N 个并发 MEDIA 预占只成功到余额上限（pytest + asyncio）。
 
-前置：control-plane :8080 在跑；不在跑则 skip（单测套件离线可绿）。
+前置：control-plane :8080 在跑且网关 :8001 为 mock；否则 skip（单测套件离线可绿）。
+real 模式跑本条会经控制面真提交真渲染扣积分（2026-12-10 实测泄漏 25 积分），故加模式保险丝。
 预算 100、样片需 33（12 图 + 19 视频 + 2 音频）→ 恰好 3 个成功、5 个硬刹车。
 """
 
@@ -20,7 +21,18 @@ def _up() -> bool:
         return False
 
 
-pytestmark = pytest.mark.skipif(not _up(), reason="control-plane :8080 未运行")
+def _gw_mock() -> bool:
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8001/health", timeout=2) as r:
+            return json.load(r).get("mode") == "mock"
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _up() or not _gw_mock(),
+                                reason="control-plane :8080 未运行或网关非 mock（real 会真扣积分）")
 
 
 def test_concurrent_reserve_no_overdraft():
