@@ -10,7 +10,7 @@
 studio-web (原型 16 页, :5173/file)
       │ REST
 control-plane (Java 17 + Spring Boot 4.1.3, :8080)
-  7 态事件状态机 · 四阶段 DAG(17 节点/9 人工门) · 幂等键派生 · 预算令牌
+  7 态事件状态机 · 四阶段 DAG(17 节点/8 人工门) · 幂等键派生 · 预算令牌
       │ 任务信封(stdin) / 结果信封(stdout)，JSON Schema 双向校验
 agent-runtime (Python 3.14 + Pydantic, 子进程无端口)
   Router → 各内容子图（R1: echo；R2 起: 市场/故事/分镜/资产）
