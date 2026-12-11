@@ -4,7 +4,7 @@ import { api } from './api';
 
 export function Card({ title, children, extra }: { title: string; children: ReactNode; extra?: ReactNode }) {
   return (
-    <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-4">
+    <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
       <header className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold tracking-wide text-slate-100">{title}</h2>
         {extra}
@@ -75,9 +75,9 @@ export function GateButtons({ runNo, steps }: { runNo: string; steps: any[] }) {
       {waiting.map((s) => (
         <span key={s.stepKey} className="flex items-center gap-1 rounded border border-amber-700/60 bg-amber-900/20 px-2 py-1 text-xs">
           <b className="text-amber-300">{s.stepKey}</b>
-          <button className="rounded bg-emerald-700 px-2 py-0.5 text-white" disabled={m.isPending}
+          <button className="rounded px-2 py-0.5 font-medium" style={{ background: 'var(--ok)', color: 'var(--pri-text)' }} disabled={m.isPending}
             onClick={() => m.mutate({ step: s.stepKey, decision: 'APPROVE' })}>放行</button>
-          <button className="rounded bg-rose-700 px-2 py-0.5 text-white" disabled={m.isPending}
+          <button className="rounded px-2 py-0.5 font-medium" style={{ background: 'var(--rej)', color: 'var(--pri-text)' }} disabled={m.isPending}
             onClick={() => m.mutate({ step: s.stepKey, decision: 'REVISE' })}>退回</button>
         </span>
       ))}
