@@ -30,6 +30,15 @@ media-gateway (FastAPI :8001, R2)  ·  eval-runner (pytest, R6)
 
 前置：JDK 17（`D:\dev\sdk\jdk17`）、Maven 3.9.4、Python 3.14 + uv、Node 22、Git、FFmpeg（`D:\dev\software\FFmpeg`）。
 
+一键启动（推荐，幂等复用、`-Restart` 强制重起；后端默认 mock 不烧积分）：
+
+```powershell
+pwsh -File scripts/start-backend.ps1     # 控制面 :8080 + 媒体网关 :8001（mock）
+pwsh -File scripts/start-frontend.ps1    # studio-web :5173（缺依赖自动 npm install；代理需后端在跑）
+```
+
+手动分步：
+
 ```powershell
 pwsh -File scripts/env-check.ps1          # 1) 环境自检（8 项全 PASS）
 python scripts/init-db.py                 # 2) 建库：25 张表 + 138 判据 + 8 规则块 + 20 套 108 条评测（含 HOLDOUT）+ 种子（幂等，旧库自动迁移）
