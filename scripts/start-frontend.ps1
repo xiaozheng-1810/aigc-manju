@@ -1,7 +1,8 @@
 # 一键起前端：studio-web Vite dev :5173（/api→8080、/gw→8001 代理，需后端先起）。
-# 用法: pwsh -File scripts/start-frontend.ps1 [-Restart]
+# 用法: pwsh -File scripts/start-frontend.ps1 [-Restart] [-Open]
 #   缺 node_modules 自动 npm install（.npmrc 已指 npmmirror）；端口已在跑则复用。
-param([switch]$Restart)
+#   -Open：就绪后自动开浏览器；就绪自检含 /api 与 /gw 两条代理（mock/real 徽章同源）。
+param([switch]$Restart, [switch]$Open)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $web = "$root\studio-web"
@@ -34,4 +35,9 @@ try {
   Invoke-RestMethod "$url/api/flow/templates" -TimeoutSec 3 > $null
   "PASS  vite 代理 /api → :8080 通"
 } catch { "WARN  代理不通：后端没起？先跑 pwsh -File scripts/start-backend.ps1" }
+try {
+  $g = Invoke-RestMethod "$url/gw/health" -TimeoutSec 3
+  "PASS  vite 代理 /gw → :8001 通 mode=$($g.mode)"
+} catch { "WARN  /gw 代理不通：网关没起？先跑 pwsh -File scripts/start-backend.ps1" }
+if ($Open) { Start-Process $url }
 "RESULT  前端就绪：$url（17 路由；真 API 需后端在跑）"

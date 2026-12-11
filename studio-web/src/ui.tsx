@@ -1,15 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from './api';
 
-export function Card({ title, children, extra }: { title: string; children: ReactNode; extra?: ReactNode }) {
+/** 面板：标题可点击折叠（默认展开）；extra 控件不触发折叠。长内容配合 Table 分页，不再整页扑满。 */
+export function Card({ title, children, extra, defaultOpen = true }: { title: string; children: ReactNode; extra?: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <section className="rounded-md border border-slate-800 bg-slate-900 p-4">
-      <header className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold tracking-wide text-slate-100">{title}</h2>
-        {extra}
+      <header className={`flex items-center justify-between ${open ? 'mb-3' : ''}`}>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+          className="flex items-center gap-1.5 text-sm font-semibold tracking-wide text-slate-100">
+          <span className="mut text-[10px]">{open ? '▾' : '▸'}</span>{title}
+        </button>
+        {extra && <span onClick={(e) => e.stopPropagation()}>{extra}</span>}
       </header>
-      {children}
+      {open && children}
     </section>
   );
 }
@@ -20,7 +25,12 @@ export function State({ q }: { q: { isLoading: boolean; error: unknown } }) {
   return null;
 }
 
-export function Table({ head, rows }: { head: string[]; rows: (string | number)[][] }) {
+/** 表格：超过 pageSize 自动分页（默认 20 行/页），页脚翻页 + 总条数。 */
+export function Table({ head, rows, pageSize = 20 }: { head: string[]; rows: (string | number)[][]; pageSize?: number }) {
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const cur = Math.min(page, pages - 1);
+  const slice = rows.slice(cur * pageSize, (cur + 1) * pageSize);
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs">
@@ -30,7 +40,7 @@ export function Table({ head, rows }: { head: string[]; rows: (string | number)[
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
+          {slice.map((r, i) => (
             <tr key={i} className="border-b border-slate-800/60">
               {r.map((c, j) => <td key={j} className="py-1.5 pr-4 text-slate-300">{c}</td>)}
             </tr>
@@ -38,6 +48,13 @@ export function Table({ head, rows }: { head: string[]; rows: (string | number)[
         </tbody>
       </table>
       {rows.length === 0 && <p className="py-2 text-xs text-slate-500">暂无数据</p>}
+      {rows.length > pageSize && (
+        <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">
+          <button className="rounded border border-slate-700 px-2 py-0.5 text-slate-300 disabled:opacity-40" disabled={cur === 0} onClick={() => setPage(cur - 1)}>上一页</button>
+          <span>第 {cur + 1} / {pages} 页 · 共 {rows.length} 条</span>
+          <button className="rounded border border-slate-700 px-2 py-0.5 text-slate-300 disabled:opacity-40" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>下一页</button>
+        </div>
+      )}
     </div>
   );
 }

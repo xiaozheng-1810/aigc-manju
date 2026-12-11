@@ -4,6 +4,48 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { Card, GateButtons, RunPicker, State, Table, useMediaRun } from '../ui';
 
+/** 付费真链路产物清单（12-10 真冒烟 + AUDIO 真通道收尾）；账本与产物均经网关只读端点 live 读取。 */
+const REAL_RUNS = [
+  { runNo: 'R8REAL-152628', label: '真冒烟 · 图3+片10+音2 积分', channels: ['IMAGE', 'VIDEO', 'AUDIO'] },
+  { runNo: 'R8AUD-154257', label: 'AUDIO 真通道 · 1 积分', channels: ['AUDIO'] },
+  { runNo: 'R8AUD-154521', label: 'AUDIO 真通道 · 1 积分', channels: ['AUDIO'] },
+];
+
+function RealRunCard({ runNo, label, channel }: { runNo: string; label: string; channel?: string }) {
+  const q = useQuery({ queryKey: ['gw-real', runNo], queryFn: () => api.gwQuery(runNo), retry: false });
+  const tasks = (q.data?.tasks ?? []).filter((t: any) => t.status === 'SUCCEEDED' && (!channel || t.channel === channel));
+  return (
+    <Card title={`真实样片 · ${runNo}`} defaultOpen={false} extra={<span className="chip plain">{label}</span>}>
+      <State q={q} />
+      {!q.isLoading && tasks.length === 0 && <p className="text-xs text-slate-500">该 run 无对应通道产物。</p>}
+      <div className="space-y-3">
+        {tasks.map((t: any) => (
+          <div key={t.key} className="space-y-1">
+            <p className="text-xs text-slate-400">镜{t.shotNo} · {t.channel} · 预估 {t.estCredit} / 账本实扣 {t.actualCredit}</p>
+            {t.channel === 'IMAGE' && <img className="max-h-80 rounded border border-slate-800" src={api.gwFileUrl(runNo, t.file)} alt={`镜${t.shotNo} 真图`} />}
+            {t.channel === 'VIDEO' && <video className="w-full max-w-3xl rounded border border-slate-800" controls src={api.gwFileUrl(runNo, t.file)} />}
+            {t.channel === 'AUDIO' && <audio className="w-full max-w-xl" controls src={api.gwFileUrl(runNo, t.file)} />}
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">
+        产物经网关 /media/file 只读预览（路径锁死本 run media 目录）。R8REAL 为修复前账本快照：视频估 8、即梦真扣 10（5s 下限）；R8AUD 起 est=actual=真扣。
+      </p>
+    </Card>
+  );
+}
+
+/** 真实样片区：channel 缺省展示三通道全部，传 VIDEO 只展示真片。默认折叠，展开才挂载播放器。 */
+export function RealSamples({ channel }: { channel?: string }) {
+  return (
+    <>
+      {REAL_RUNS.filter((r) => !channel || r.channels.includes(channel)).map((r) => (
+        <RealRunCard key={r.runNo} runNo={r.runNo} label={r.label} channel={channel} />
+      ))}
+    </>
+  );
+}
+
 function useProjectPicker() {
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => api.projects() });
   const [pid, setPid] = useState('');
@@ -58,6 +100,7 @@ export function AssetDetailPage() {
 export function SamplePage() {
   const { run, view, tasks } = useMediaRun();
   return (
+    <>
     <Card title="样片确认（SAMPLE 门）">
       {!run && <p className="text-xs text-slate-500">暂无提交过媒体的 MEDIA 运行。</p>}
       {run && <p className="mb-2 text-xs text-slate-400">{run.runNo} · {view.data?.status}</p>}
@@ -65,6 +108,8 @@ export function SamplePage() {
         rows={(tasks?.tasks ?? []).map((t: any) => [t.shotNo, t.channel, t.status, t.estCredit, t.actualCredit, t.file ?? '-'])} />
       {run && <div className="mt-3"><GateButtons runNo={run.runNo} steps={view.data?.steps ?? []} /></div>}
     </Card>
+    <RealSamples />
+    </>
   );
 }
 
@@ -72,6 +117,7 @@ export function FilmPage() {
   const { run, tasks } = useMediaRun();
   const film = (tasks?.tasks ?? []).find((t: any) => t.channel === 'EDIT' && t.status === 'SUCCEEDED');
   return (
+    <>
     <Card title="成片预览">
       {!run && <p className="text-xs text-slate-500">暂无 MEDIA 运行。</p>}
       {run && !film && <p className="text-xs text-slate-500">{run.runNo} 尚未出成片（EDIT 未 SUCCEEDED）。</p>}
@@ -87,6 +133,8 @@ export function FilmPage() {
         </div>
       )}
     </Card>
+    <RealSamples channel="VIDEO" />
+    </>
   );
 }
 

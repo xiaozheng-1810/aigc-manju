@@ -48,6 +48,16 @@ ok(!!film, 'film 路由：EDIT 成片 SUCCEEDED');
 const fr = await fetch(api.gwFileUrl(mediaRun.runNo, 'film.mp4'));
 ok(fr.ok, 'film 路由：/media/file 成片可预览');
 
+// 真实样片区（付费真链路产物）：账本三通道 + 图/片/音只读预览 + AUDIO 收尾 est=actual
+const real = await api.gwQuery('R8REAL-152628');
+ok(real.tasks.length === 3, 'sample 路由：真实样片账本三通道');
+for (const [name, mime] of [['shot1.png', 'image'], ['shot1.mp4', 'video'], ['shot1.wav', 'audio']]) {
+  const rr = await fetch(api.gwFileUrl('R8REAL-152628', name));
+  ok(rr.ok && (rr.headers.get('content-type') || '').startsWith(mime), `真实样片：${name} 可预览（${mime}）`);
+}
+const audRest = await api.gwQuery('R8AUD-154521');
+ok(audRest.tasks.some((t) => t.channel === 'AUDIO' && t.status === 'SUCCEEDED' && t.actualCredit === t.estCredit), '真实样片：R8AUD est=actual=真扣');
+
 const est = await api.estimate(mediaRun.runNo);
 ok(est.estCredit > 0 && est.breakdown.audio, 'cost 路由：预估含三通道');
 const tok = await api.tokens(`?runNo=${mediaRun.runNo}`);

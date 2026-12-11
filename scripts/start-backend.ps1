@@ -2,6 +2,7 @@
 # 用法: pwsh -File scripts/start-backend.ps1 [-Restart]
 #   不带参数：端口已在跑则复用（网关若残留 real 模式会自动回 mock，防误扣积分）
 #   -Restart：强制重启两端口上的监听进程（只杀占这两个端口的进程，不碰其它）
+# 就绪后附带探测真实样片账本（R8REAL-152628），供 /sample、/film 的真实样片区预览。
 # 付费真链路仍待施工：充值后走 scripts/e2e-real-smoke.ps1，本脚本不切 real。
 param([switch]$Restart)
 $ErrorActionPreference = 'Stop'
@@ -57,3 +58,7 @@ Set-Location '$root\media-gateway'
   "PASS  media-gateway :8001 就绪 mode=mock（日志 $env:TEMP\gw-mock.log）"
 }
 "RESULT  后端就绪：$cp + $gw（mock，不烧积分）"
+try {
+  $rq = Invoke-RestMethod "$gw/media/query" -Method Post -ContentType 'application/json' -Body '{"runNo":"R8REAL-152628"}' -TimeoutSec 3
+  "INFO  真实样片账本 R8REAL-152628：$(@($rq.tasks).Count) 条（前端 /sample、/film 真实样片区可预览）"
+} catch { "WARN  真实样片账本读取失败（不影响 mock 链路）" }

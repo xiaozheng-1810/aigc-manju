@@ -33,9 +33,12 @@ media-gateway (FastAPI :8001, R2)  ·  eval-runner (pytest, R6)
 一键启动（推荐，幂等复用、`-Restart` 强制重起；后端默认 mock 不烧积分）：
 
 ```powershell
-pwsh -File scripts/start-backend.ps1     # 控制面 :8080 + 媒体网关 :8001（mock）
-pwsh -File scripts/start-frontend.ps1    # studio-web :5173（缺依赖自动 npm install；代理需后端在跑）
+pwsh -File scripts/start-backend.ps1     # 控制面 :8080 + 媒体网关 :8001（mock）；就绪后探测真实样片账本
+pwsh -File scripts/start-frontend.ps1    # studio-web :5173（缺依赖自动 npm install；自检 /api 与 /gw 双代理）
+pwsh -File scripts/start-frontend.ps1 -Open   # 同上并自动开浏览器
 ```
+
+工作台列表均支持面板折叠 + 表格分页（20 行/页）；`/sample`、`/film` 含「真实样片」折叠区（付费真链路产物，经网关只读预览）。
 
 手动分步：
 
