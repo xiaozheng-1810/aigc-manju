@@ -42,12 +42,12 @@
 | # | 任务 | 改动点 | 验收 |
 |---|---|---|---|
 | P1 | Docker Compose 单机部署 ✅ | nginx 静态+反代、control-plane/media-gateway 三容器、agent 子进程池、DB 本地卷+产物 bind | compose up 后冒烟 5 断言 ALL PASS ✅ |
-| P2 | 公网部署 + 多用户权限 ◐ | 认证/项目隔离：**可选 API Key 认证（AuthFilter，默认关闭；HUANMU_AUTH_ENABLED=true 开启）** + `app_user` 表 + `project.owner_id` 归属隔离（列/建运行校验） | 认证开关+归属隔离测试绿 ✅；公网部署/行级权限仍待做 |
+| P2 | 公网部署 + 多用户权限 ◐ | 认证/项目隔离：**可选 API Key 认证（AuthFilter，默认关闭；HUANMU_AUTH_ENABLED=true 开启）** + `app_user` 表 + `project.owner_id` 归属隔离；**行级访问控制已补齐**：`AccessGuard`（项目/运行/分镜/镜头/锚点/管理员）+ `RowAccessInterceptor` 覆盖 `/api/**` 资源编号路径（认证关闭时全放行） | 认证开启态实测：无 key/错 key=401、admin 正常、跨用户项目 400 ✅；AccessGuardTest 5 + AuthFilterTest 4 绿；**仍待做：公网部署（TLS/反代/限流）** |
 | P3 | MCP server 实装 ✅ | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 ✅ mcp-smoke |
 | P4 | 判据 36→138 | SHOT/ASSET/SCRIPT/EPISODE 四族补全 | 每条带事故来源+改法，参数化测试绿 |
 | P5 | 规则块 8→28 + 绑定扩 ✅ | 新增 20 块（分镜 10/剧本 6/资产 4）+ 绑定 31 条（seed.sql + init-db 旧库迁移） | 装配不超预算/置首尾断言绿，379 测试 + live-check 36 绿 ✅ |
 | P6 | 评测 1 套→20 套 + HOLDOUT 门 ✅ | DEV/HOLDOUT _split 治理、judge 生产校准 | 20 套 108 条全绿 + 回归门 BLOCK 演练绿 ✅ |
-| P7 | API 19→124 ✅ | GovernanceController 补治理/只读 REST（运行步骤/事件/产物/预算/门/任务/清算历史、项目统计、分镜镜头判据、资产参考图/道具账本、价格/预算/媒体、评测/规则块装配/绑定、审计/用户）；控制面映射 **129** 个（+网关 9） | 60 个新端点对活服务冒烟全 code=0；契约测试绿 ✅ |
+| P7 | API 19→124 ✅ | GovernanceController 补治理/只读 REST（运行步骤/事件/产物/预算/门/任务/清算历史、项目统计、分镜镜头判据、资产参考图/道具账本、价格/预算/媒体、评测/规则块装配/绑定、审计/用户）；控制面映射 **131** 个（+网关 9） | 60 个新端点对活服务冒烟全 code=0；契约测试绿 ✅ |
 | P8 | faster-whisper 语音校对 ✅ | `media_gateway/quality.py`：ffmpeg 解码 + whisper 转写，`POST /media/quality` + `POST /api/shots/{shotId}/quality-check`（只读） | 音频缺失=UNVERIFIED 不假通过，5 网关测试绿 ✅ |
 | P9 | RapidOCR 画面文字检查 ✅ | `quality.py`：RapidOCR 检出可疑文字（允许字幕/角标白名单），随质量门端点返回 | 字幕放行/可疑文字拦截测试绿 ✅ |
 | P10 | VLM 多人帧逐脸关联 ✅ | `vision.check_multi_face`（帧内全脸→各锚点最佳余弦 + extraFaces）+ `/media/identity` multiFace；低分复核 `vlm_review`：`HUANMU_VLM=real`+key 走真视觉模型，否则 mock 确定性；`identity-check` 可传 multiFace | 合成双人帧各锚点匹配到自己的脸且 bestFaceIndex 不同、换脸 FAIL、无脸 UNVERIFIED；网关 39 测试绿 ✅ |
