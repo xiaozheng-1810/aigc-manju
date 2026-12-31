@@ -50,8 +50,8 @@
 | P7 | API 19→124 | 按 development.md 接口表补全 | 契约双向校验绿 |
 | P8 | faster-whisper 语音校对 ✅ | `media_gateway/quality.py`：ffmpeg 解码 + whisper 转写，`POST /media/quality` + `POST /api/shots/{shotId}/quality-check`（只读） | 音频缺失=UNVERIFIED 不假通过，5 网关测试绿 ✅ |
 | P9 | RapidOCR 画面文字检查 ✅ | `quality.py`：RapidOCR 检出可疑文字（允许字幕/角标白名单），随质量门端点返回 | 字幕放行/可疑文字拦截测试绿 ✅ |
-| P10 | VLM 多人帧逐脸关联 | DeepSeek-V4.1-Flash 图像理解替 mock VLM 复核 | 多人帧一致性断言绿 |
-| P11 | 资产结构化 spec / propAnchor 过滤 / sampleFps 抽帧 ✅ | `spec` 对象落 spec_text 且读回结构化；`/props?propAnchor=` 过滤；`/media/identity` sampleFps 抽帧逐帧度量 | Java 25 / 网关 36 / agent 379 全绿 ✅ |
+| P10 | VLM 多人帧逐脸关联 ✅ | `vision.check_multi_face`（帧内全脸→各锚点最佳余弦 + extraFaces）+ `/media/identity` multiFace；低分复核 `vlm_review`：`HUANMU_VLM=real`+key 走真视觉模型，否则 mock 确定性；`identity-check` 可传 multiFace | 合成双人帧各锚点匹配到自己的脸且 bestFaceIndex 不同、换脸 FAIL、无脸 UNVERIFIED；网关 39 测试绿 ✅ |
+| P11 | 资产结构化 spec / propAnchor 过滤 / sampleFps 抽帧 ✅ | `spec` 对象落 spec_text 且读回结构化；`/props?propAnchor=` 过滤；`/media/identity` sampleFps 抽帧逐帧度量 | Java 25 / 网关 39 / agent 379 全绿 ✅ |
 | P12 | 真实计费生产化 | 即梦 VIP 或官方 API key；积分账本↔平台账本自动对账 | real run reconcile diff=0 |
 | P13 | 手机 APP | 预留，其他任务完成后再做（2026-12-31 用户确认） | — |
 

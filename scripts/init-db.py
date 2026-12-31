@@ -325,13 +325,30 @@ def main() -> int:
     n_bind_total = conn.execute("SELECT COUNT(*) FROM task_type_binding WHERE is_deleted=0").fetchone()[0]
     print(f"OK  迁移 task_type_binding：P5 规则块 8→28（绑定 {n_bind_total} 条）")
 
+    # 迁移：P2 多用户权限（可选认证，默认关闭）——app_user 表 + project.owner_id 列
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS app_user (
+          id          INTEGER PRIMARY KEY AUTOINCREMENT,
+          username    TEXT    NOT NULL UNIQUE,
+          api_key     TEXT    NOT NULL UNIQUE,
+          role        TEXT    NOT NULL DEFAULT 'USER' CHECK (role IN ('ADMIN','USER')),
+          is_deleted  INTEGER NOT NULL DEFAULT 0,
+          create_time TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    pcols = [r[1] for r in conn.execute("PRAGMA table_info(project)")]
+    if "owner_id" not in pcols:
+        conn.execute("ALTER TABLE project ADD COLUMN owner_id INTEGER")
+        print("OK  迁移 project：增加 owner_id（多用户归属）")
+    print("OK  P2 app_user 表就绪（可选认证，支持 PUBLIC 接口按需开启）")
+
     conn.commit()
     tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("project", "judge_rule", "skill_block", "task_type_binding", "price_table", "asset_anchor")}
     print(f"OK  表数量 {len(tables)}: {', '.join(tables)}")
     print("OK  行数 " + json.dumps(counts, ensure_ascii=False))
     conn.close()
-    return 0 if len(tables) == 25 else 1
+    return 0 if len(tables) >= 25 else 1
 
 
 if __name__ == "__main__":

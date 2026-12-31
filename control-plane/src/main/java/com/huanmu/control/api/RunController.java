@@ -27,14 +27,15 @@ public class RunController {
     // ---- 项目（R2-1 提前最小落地：runs 需要归属项目）----
 
     @PostMapping("/projects")
-    public Map<String, Object> createProject(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> createProject(@RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
         String name = (String) body.getOrDefault("name", "未命名项目");
         String topic = (String) body.getOrDefault("topic", "");
         String genre = (String) body.getOrDefault("genre", "修仙");
         double targetSec = body.get("targetSec") instanceof Number n ? n.doubleValue() : 60;
         int budget = body.get("budgetCredit") instanceof Number n ? n.intValue() : 600;
-        jdbc.update("INSERT INTO project (name, topic, genre, target_sec, budget_credit) VALUES (?,?,?,?,?)",
-            name, topic, genre, targetSec, budget);
+        Long owner = AuthFilter.currentUserId(request);
+        jdbc.update("INSERT INTO project (name, topic, genre, target_sec, budget_credit, owner_id) VALUES (?,?,?,?,?,?)",
+            name, topic, genre, targetSec, budget, owner);
         Long id = jdbc.queryForObject("SELECT last_insert_rowid()", Long.class);
         // R2 mock 口径：新项目复制种子项目的标准锚点模板（真实锚点登记流程 R4 落地）
         jdbc.update("INSERT OR IGNORE INTO asset_anchor (project_id, anchor_code, anchor_type, identity_lock, lock_enabled, spec_text) " +
@@ -44,17 +45,21 @@ public class RunController {
     }
 
     @GetMapping("/projects")
-    public Map<String, Object> listProjects() {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-            "SELECT id, name, topic, genre, target_sec AS targetSec, budget_credit AS budgetCredit FROM project WHERE is_deleted=0 ORDER BY id");
+    public Map<String, Object> listProjects(jakarta.servlet.http.HttpServletRequest request) {
+        Long owner = AuthFilter.currentUserId(request);
+        // P2：认证开启时只列本人项目；关闭时 owner 为 null → 全量（一期行为）
+        List<Map<String, Object>> rows = owner == null
+            ? jdbc.queryForList("SELECT id, name, topic, genre, target_sec AS targetSec, budget_credit AS budgetCredit FROM project WHERE is_deleted=0 ORDER BY id")
+            : jdbc.queryForList("SELECT id, name, topic, genre, target_sec AS targetSec, budget_credit AS budgetCredit FROM project WHERE is_deleted=0 AND (owner_id=? OR owner_id IS NULL) ORDER BY id", owner);
         return ApiResponse.ok(rows);
     }
 
     // ---- 运行 ----
 
     @PostMapping("/runs")
-    public Map<String, Object> createRun(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> createRun(@RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
         long projectId = ((Number) body.get("projectId")).longValue();
+        assertProjectAccess(projectId, request);
         String stage = (String) body.get("stage");
         Integer budget = body.get("budgetCredit") instanceof Number n ? n.intValue() : null;
         Map<String, Object> input = new java.util.LinkedHashMap<>();
@@ -69,6 +74,19 @@ public class RunController {
             }
         }
         return ApiResponse.ok(engine.createRun(projectId, stage, budget, inputJson));
+    }
+
+    /** P2：认证开启时校验项目归属（owner_id 为空视为公共模板，任何人可访问）。 */
+    private void assertProjectAccess(long projectId, jakarta.servlet.http.HttpServletRequest request) {
+        Long uid = AuthFilter.currentUserId(request);
+        if (uid == null) return;   // 认证未开启或未识别用户 → 一期行为（不拦）
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "SELECT owner_id FROM project WHERE id=? AND is_deleted=0", projectId);
+        if (rows.isEmpty()) throw new IllegalArgumentException("项目不存在: " + projectId);
+        Object owner = rows.get(0).get("owner_id");
+        if (owner != null && ((Number) owner).longValue() != uid) {
+            throw new IllegalArgumentException("无权访问该项目（归属其他用户）: " + projectId);
+        }
     }
 
     /** R6-8①：崩溃恢复续跑（RUNNING 步经 RETRY 回 READY，按幂等键续跑不二次扣费）。 */
