@@ -15,13 +15,15 @@ public class RunController {
     private final JdbcTemplate jdbc;
     private final com.huanmu.control.media.MediaService media;
     private final com.huanmu.control.eval.EvalService eval;
+    private final AccessGuard access;
 
     public RunController(WorkflowEngine engine, JdbcTemplate jdbc, com.huanmu.control.media.MediaService media,
-                         com.huanmu.control.eval.EvalService eval) {
+                         com.huanmu.control.eval.EvalService eval, AccessGuard access) {
         this.engine = engine;
         this.jdbc = jdbc;
         this.media = media;
         this.eval = eval;
+        this.access = access;
     }
 
     // ---- 项目（R2-1 提前最小落地：runs 需要归属项目）----
@@ -91,7 +93,8 @@ public class RunController {
 
     /** R6-8①：崩溃恢复续跑（RUNNING 步经 RETRY 回 READY，按幂等键续跑不二次扣费）。 */
     @PostMapping("/runs/{runNo}/resume")
-    public Map<String, Object> resume(@PathVariable String runNo) {
+    public Map<String, Object> resume(@PathVariable String runNo, jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
         return ApiResponse.ok(engine.resume(runNo));
     }
 
@@ -112,40 +115,49 @@ public class RunController {
 
     /** R5-7：预估（价表 + 余额校验）。 */
     @PostMapping("/runs/{runNo}/media/estimate")
-    public Map<String, Object> mediaEstimate(@PathVariable String runNo) {
+    public Map<String, Object> mediaEstimate(@PathVariable String runNo, jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
         return ApiResponse.ok(new com.fasterxml.jackson.databind.ObjectMapper()
             .convertValue(media.estimatePublic(runNo), Map.class));
     }
 
     /** R5-7：提交（SAMPLE/FULL；幂等账本保护）。 */
     @PostMapping("/runs/{runNo}/media/submit")
-    public Map<String, Object> mediaSubmit(@PathVariable String runNo, @RequestBody Map<String, Object> body) {
+    public Map<String, Object> mediaSubmit(@PathVariable String runNo, @RequestBody Map<String, Object> body,
+                                           jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
         String mode = (String) body.getOrDefault("mode", "FULL");
         return ApiResponse.ok(new com.fasterxml.jackson.databind.ObjectMapper()
             .convertValue(media.submitPublic(runNo, mode), Map.class));
     }
 
     @GetMapping("/runs/{runNo}")
-    public Map<String, Object> getRun(@PathVariable String runNo) {
+    public Map<String, Object> getRun(@PathVariable String runNo, jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
         return ApiResponse.ok(engine.runView(runNo));
     }
 
     @GetMapping("/runs/{runNo}/timeline")
     public Map<String, Object> timeline(@PathVariable String runNo,
-                                        @RequestParam(defaultValue = "0") long fromSeq) {
+                                        @RequestParam(defaultValue = "0") long fromSeq,
+                                        jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
         return ApiResponse.ok(engine.timeline(runNo, fromSeq));
     }
 
     @PostMapping("/runs/{runNo}/gates/{stepKey}/decision")
     public Map<String, Object> gateDecision(@PathVariable String runNo, @PathVariable String stepKey,
-                                            @RequestBody Map<String, Object> body) {
+                                            @RequestBody Map<String, Object> body,
+                                            jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
         String decision = (String) body.get("decision");
         String comment = (String) body.get("comment");
         return ApiResponse.ok(engine.gateDecision(runNo, stepKey, decision, comment));
     }
 
     @GetMapping("/runs/{runNo}/reconcile")
-    public Map<String, Object> reconcile(@PathVariable String runNo) {
+    public Map<String, Object> reconcile(@PathVariable String runNo, jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
         List<Map<String, Object>> rows = jdbc.queryForList(
             "SELECT r.est_total AS estTotal, r.actual_total AS actualTotal, r.diff, r.diff_detail AS diffDetail " +
             "FROM reconcile_record r JOIN wf_run w ON w.id=r.run_id WHERE w.run_no=?", runNo);

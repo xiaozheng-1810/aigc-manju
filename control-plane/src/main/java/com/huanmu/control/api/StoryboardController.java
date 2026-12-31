@@ -18,17 +18,20 @@ public class StoryboardController {
 
     private final WorkflowEngine engine;
     private final JdbcTemplate jdbc;
+    private final AccessGuard access;
     private final ObjectMapper om = new ObjectMapper();
 
-    public StoryboardController(WorkflowEngine engine, JdbcTemplate jdbc) {
+    public StoryboardController(WorkflowEngine engine, JdbcTemplate jdbc, AccessGuard access) {
         this.engine = engine;
         this.jdbc = jdbc;
+        this.access = access;
     }
 
     /** 编译：runNo 指向上游运行（用于解析项目），创建 BOARD run 同步驱动到门，返回分镜稿。 */
     @PostMapping("/compile")
-    public Map<String, Object> compile(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> compile(@RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
         String runNo = (String) body.get("runNo");
+        access.requireRun(runNo, request);
         Long projectId = jdbc.queryForObject("SELECT project_id FROM wf_run WHERE run_no=?", Long.class, runNo);
         if (body.get("targetSec") instanceof Number n) {
             jdbc.update("UPDATE project SET target_sec=? WHERE id=?", n.doubleValue(), projectId);
@@ -43,7 +46,9 @@ public class StoryboardController {
     }
 
     @PostMapping("/{storyboardId}/revise")
-    public Map<String, Object> revise(@PathVariable long storyboardId, @RequestBody(required = false) Map<String, Object> body) {
+    public Map<String, Object> revise(@PathVariable long storyboardId, @RequestBody(required = false) Map<String, Object> body,
+                                      jakarta.servlet.http.HttpServletRequest request) {
+        access.requireStoryboard(storyboardId, request);
         List<Integer> shotNos = null;
         if (body != null && body.get("shotNos") instanceof List<?> l) {
             shotNos = new ArrayList<>();
@@ -55,7 +60,9 @@ public class StoryboardController {
 
     @GetMapping("/{storyboardId}/violations")
     public Map<String, Object> violations(@PathVariable long storyboardId,
-                                          @RequestParam(required = false) String scope) {
+                                          @RequestParam(required = false) String scope,
+                                          jakarta.servlet.http.HttpServletRequest request) {
+        access.requireStoryboard(storyboardId, request);
         String sql = "SELECT ss.shot_no AS shotNo, r.rule_code AS rule, r.scope, r.severity, jr.detail " +
             "FROM judge_result jr JOIN judge_rule r ON r.id=jr.rule_id LEFT JOIN shot_spec ss ON ss.id=jr.shot_id " +
             "WHERE jr.storyboard_id=? AND jr.passed=0" + (scope != null ? " AND r.scope=?" : "") + " ORDER BY ss.shot_no, r.id";
@@ -68,7 +75,9 @@ public class StoryboardController {
     /** R4-6：道具三态账本 + 断点定位（持有者变化未声明转移 / 出账未声明）。P11：propAnchor 按道具锚过滤。 */
     @GetMapping("/{storyboardId}/props")
     public Map<String, Object> props(@PathVariable long storyboardId,
-                                     @RequestParam(required = false) String propAnchor) {
+                                     @RequestParam(required = false) String propAnchor,
+                                     jakarta.servlet.http.HttpServletRequest request) {
+        access.requireStoryboard(storyboardId, request);
         String filter = (propAnchor == null || propAnchor.isBlank()) ? null : propAnchor.trim();
         List<Map<String, Object>> ledger = jdbc.queryForList(
             "SELECT pl.shot_no AS shotNo, pa.anchor_code AS prop, pl.init_pos AS initPos, " +

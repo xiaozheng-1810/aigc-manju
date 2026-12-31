@@ -6,12 +6,25 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.Map;
 
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
+
+    private final RowAccessInterceptor rowAccess;
+
+    public WebConfig(RowAccessInterceptor rowAccess) {
+        this.rowAccess = rowAccess;
+    }
+
+    /** P2：认证开启时按路径资源编号做项目归属校验；关闭时拦截器内部直接放行。 */
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(rowAccess).addPathPatterns("/api/**");
+    }
 
     /** 本机联调：原型跑在 5173 / file://，开发期放开跨域。 */
     @Override

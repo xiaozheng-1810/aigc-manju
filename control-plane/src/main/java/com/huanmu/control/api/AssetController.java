@@ -25,16 +25,19 @@ public class AssetController {
 
     private final JdbcTemplate jdbc;
     private final MediaClient gateway;
+    private final AccessGuard access;
 
-    public AssetController(JdbcTemplate jdbc, MediaClient gateway) {
+    public AssetController(JdbcTemplate jdbc, MediaClient gateway, AccessGuard access) {
         this.jdbc = jdbc;
         this.gateway = gateway;
+        this.access = access;
     }
 
     /** 角色登记：锚点 + 三视图 + 身份锁。P11：可选结构化 spec（spec 对象），序列化落 spec_text 并在 identity_lock 保留。 */
     @PostMapping("/characters")
-    public Map<String, Object> character(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> character(@RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
         long projectId = ((Number) body.get("projectId")).longValue();
+        access.requireProject(projectId, request);
         String name = (String) body.get("name");
         String code = body.get("anchorCode") != null ? (String) body.get("anchorCode") : "@CHR_" + name;
         String spec = specText(body, name + "（登记于 R4）");
@@ -65,8 +68,9 @@ public class AssetController {
 
     /** 场景 / 道具登记（无三视图）。P11：支持结构化 spec 对象。 */
     @PostMapping("/anchors")
-    public Map<String, Object> anchor(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> anchor(@RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
         long projectId = ((Number) body.get("projectId")).longValue();
+        access.requireProject(projectId, request);
         String code = (String) body.get("anchorCode");
         String type = (String) body.getOrDefault("anchorType", code.startsWith("@SCN_") ? "SCN" : "PRP");
         String spec = specText(body, code);
@@ -75,7 +79,8 @@ public class AssetController {
     }
 
     @GetMapping
-    public Map<String, Object> list(@RequestParam long projectId) {
+    public Map<String, Object> list(@RequestParam long projectId, jakarta.servlet.http.HttpServletRequest request) {
+        access.requireProject(projectId, request);
         List<Map<String, Object>> anchors = jdbc.queryForList(
             "SELECT id, anchor_code AS anchorCode, anchor_type AS anchorType, lock_enabled AS lockEnabled, spec_text AS specText " +
             "FROM asset_anchor WHERE project_id=? AND is_deleted=0 ORDER BY id", projectId);
