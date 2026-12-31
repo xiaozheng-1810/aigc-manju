@@ -44,7 +44,7 @@ pwsh -File scripts/start-frontend.ps1 -Open   # 同上并自动开浏览器
 
 ```powershell
 pwsh -File scripts/env-check.ps1          # 1) 环境自检（8 项全 PASS）
-python scripts/init-db.py                 # 2) 建库：25 张表 + 138 判据 + 8 规则块 + 20 套 108 条评测（含 HOLDOUT）+ 种子（幂等，旧库自动迁移）
+python scripts/init-db.py                 # 2) 建库：25 张表 + 138 判据 + 28 规则块 + 20 套 108 条评测（含 HOLDOUT）+ 种子（幂等，旧库自动迁移）
 pwsh -File scripts/fetch-models.ps1       # 3) YuNet/SFace 人脸模型（R4 视觉度量需要；挂代理下载，落 data/models/）
 cd agent-runtime; uv sync; cd ..          # 4) Python 依赖（清华源可选 $env:UV_DEFAULT_INDEX）
 
@@ -121,7 +121,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/compose-acceptance.overrid
 
 - mock 默认（确定性模板 + 固定种子）；文本真接已闭环：`HUANMU_LLM=real`（DeepSeek-V4.1-Flash）、`HUANMU_EVAL_JUDGE=deepseek`（思考模式留档）；即梦媒体通道适配器就绪、真实冒烟待积分充值；key 不入日志。
 - 本机演示 + git，不做公网部署；Docker Compose 三容器（控制面/媒体网关/nginx）已于 P1 本机验收 ALL PASS（DB 走容器本地卷避 9p sqlite 锁；ffmpeg 静态二进制+中文字体入镜像）。
-- 规模数字（124 API / 4296 测试 / 28 规则块）为二期口径；判据 138 条（SHOT70/ASSET32/SCRIPT23/EPISODE13）已于 P4 五批达成；评测 20 套 108 条（每套含 HOLDOUT）已于 P6 达成；一期保底 27 API（19 + T6 只读 8）/ 8 规则块；T6 前端工程化 studio-web（17 路由真 API）已验收。
+- 规模数字（124 API / 4296 测试 / 28 规则块）：28 规则块已于 P5 达成（分镜 16/剧本 8/资产 7 装配，31 绑定）；判据 138 条（SHOT70/ASSET32/SCRIPT23/EPISODE13）已于 P4 五批达成；评测 20 套 108 条（每套含 HOLDOUT）已于 P6 达成；一期保底 27 API（19 + T6 只读 8）；T6 前端工程化 studio-web（17 路由真 API）已验收。
 - SQLite 单机单写者；多用户权限二期；MCP server 已实装（P3，`mcp-server/server.py`）。
 - 崩溃钩子 `crashPoint`（run 输入）仅测试用：三点位 halt(93) + flag 闩一次性；生产路径不携带该字段即无影响。
 - 规则块 md 现读热生效；DB 登记指纹滞后时 `GET /api/skills/blocks/{code}` 标 `stale=true`，重跑 `init-db.py` 对齐。

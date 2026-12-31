@@ -2,7 +2,6 @@
 
 > 更新：2026-12-31。**换模型 / 上下文压缩后先读本文件再动手**；会话任务清单用 TaskList 查（#26 pending，其余 completed）。
 > 本文件是状态快照，不是设计文档；设计口径见 README.md 与 docs/development.md。
-
 ## 0. 恢复三步
 
 1. 读本文件 + `docs/development.md` §6（坑位实录）+ README 快速开始。
@@ -38,14 +37,16 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 - 设计系统移植 `f78aee7`：logo mark、灰阶 token 亮暗双主题、密度切换、LIVE/mock 徽章、状态栏，与原型逐字同源；localStorage 持久化防闪烁。
 - `8188e86`：全面板可折叠 + 表格 20 行/页分页；`/sample`、`/film`「真实样片」折叠区（R8REAL-152628 图/片/音 + R8AUD-154257/154521 配音，经网关 `/media/query`、`/media/file` live 只读读取，默认折叠）；启动脚本 `-Open`、双代理自检、样片账本探测；live-check 31→36 断言。
 - Docker WSL 磁盘搬离 C：junction `C:\Users\21306\AppData\Local\Docker\wsl\disk` → `D:\dev\sdk\docker-deskbook\disk`（docker_data.vhdx 7.41GB，字节校验过，可逆：删 junction + robocopy 回搬）。
-- 测试基线：Java 24 / Python 359 / 网关 29（并发不超扣用例**仅 mock**）/ studio-live-check 36 / npm build 绿。
+- 2026-12-31 本轮（除手机 P13 预留外，继续消化二期）：**MEDIA 发起按钮已进 `/sample`**（选项目→发起 MEDIA 运行，默认 mock）；**P5** 规则块 8→28 + 绑定 31（seed + init-db 旧库迁移）；**P8/P9** 网关 `quality.py`（RapidOCR 画面文字 + faster-whisper 语音校对，ffmpeg 解码绕 av 兼容坑）+ `POST /media/quality` + `POST /api/shots/{shotId}/quality-check`（只读，产物缺失=UNVERIFIED 不假通过）；**P11** 结构化 spec + `propAnchor` 过滤 + `sampleFps` 抽帧逐帧度量。提交 `2486594`/`a8b7007`/`a5583f4`/`ccfc386`/`a408587`。
+- 测试基线：Java 25 / Python 379（含 20 个新规则块参数化）/ 网关 36（含 quality 5 + sampleFps 2；并发不超扣用例**仅 mock**）/ studio-live-check 36 / npm build 绿。
 - 真片证据：`data/runs/R8REAL-152628/media/{shot1.png,shot1.mp4,shot1.wav,tasks.json}`、`R8AUD-*/media/shot1.wav`。
 
 ## 6. 未完成 / 挂起
 
 1. **任务 #26 付费施工（唯一硬挂起）**：充值 ≥17 积分后跑 `scripts/e2e-real-smoke.ps1` 全脚本 ALL PASS + 真实锚点脸 `real_shenqingwu.jpg` + identity 观察 + 打 tag r8。即梦 userId 3016662912079131、非 VIP、**余额 0**（40 积分窗口 12-10 已过期）。价表实测：图 3/张（Lite 2K）、视频 per_sec 2（pro_fast 5s 720p=10；mini 非 VIP 撞 5006 回退 pro_fast）、音 1/句；TTS 全链路 >90s，轮询窗 ≥300s；wait 回执缺 creditsAmount 需 `resource get` 只读补查。余量贪心脚本 `scripts/real-spend-rest.ps1`（AUDIO 真通道）。
-2. **MEDIA 发起按钮没进 UI**（12-21 向用户提议、未获答复）：`/sample` 目前只看账本+过门；MEDIA run 靠命令 `Invoke-RestMethod http://127.0.0.1:8080/api/runs -Method Post -ContentType 'application/json' -Body '{"projectId":1001,"stage":"MEDIA"}'`。用户点头后在 /sample 加「发起 MEDIA 运行」按钮即纯点击全流程。
+2. ~~MEDIA 发起按钮没进 UI~~ → ✅ 已完成（`2486594`）：`/sample` 卡片头部加「项目选择 + 发起 MEDIA 运行」按钮（`api.createRun({projectId, stage:'MEDIA'})`，默认 mock 不烧积分）。
 3. **Docker Desktop 搬迁后未起验证容器列表**：用户禁 kill/重启 Desktop；WSL docker-desktop Stopped 属正常，等用户自己起 Desktop 后再验。
+   - 二期已完成（2026-12-31）：P5 规则块 8→28 / P8 whisper 语音校对 / P9 RapidOCR 画面文字 / P11 结构化 spec+propAnchor 过滤+sampleFps；仍待在 UI 暴露质量门与 P11 端点（后端已通）。**剩余完全没做**：P2 多用户权限、P7 API 19→124、P10 真 VLM 多人帧、P12 真计费生产化；P13 手机 APP 按用户决定预留到最后。
 4. 原型若再改动需与 studio-web 同步设计系统（T5 发布流程见 html skill；原型源 `prototype/幻暮工作台原型.html`）。
 
 ## 7. 纪律（违反=事故）

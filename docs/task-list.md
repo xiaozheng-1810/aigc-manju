@@ -45,13 +45,13 @@
 | P2 | 公网部署 + 多用户权限 | 认证/项目隔离/行级权限 | 多用户并发运行账本不串 |
 | P3 | MCP server 实装 ✅ | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 ✅ mcp-smoke |
 | P4 | 判据 36→138 | SHOT/ASSET/SCRIPT/EPISODE 四族补全 | 每条带事故来源+改法，参数化测试绿 |
-| P5 | 规则块 8→28 + 绑定扩 | skills/L1 新块 front-matter 齐全 | 装配器预算/置首尾断言扩族绿 |
+| P5 | 规则块 8→28 + 绑定扩 ✅ | 新增 20 块（分镜 10/剧本 6/资产 4）+ 绑定 31 条（seed.sql + init-db 旧库迁移） | 装配不超预算/置首尾断言绿，379 测试 + live-check 36 绿 ✅ |
 | P6 | 评测 1 套→20 套 + HOLDOUT 门 ✅ | DEV/HOLDOUT _split 治理、judge 生产校准 | 20 套 108 条全绿 + 回归门 BLOCK 演练绿 ✅ |
 | P7 | API 19→124 | 按 development.md 接口表补全 | 契约双向校验绿 |
-| P8 | faster-whisper 语音校对 | AUDIO 质量门（台词/音频对齐） | 校对报告入判据 |
-| P9 | RapidOCR 画面文字检查 | 字幕/角标/水印 OCR 门 | 入判据 |
+| P8 | faster-whisper 语音校对 ✅ | `media_gateway/quality.py`：ffmpeg 解码 + whisper 转写，`POST /media/quality` + `POST /api/shots/{shotId}/quality-check`（只读） | 音频缺失=UNVERIFIED 不假通过，5 网关测试绿 ✅ |
+| P9 | RapidOCR 画面文字检查 ✅ | `quality.py`：RapidOCR 检出可疑文字（允许字幕/角标白名单），随质量门端点返回 | 字幕放行/可疑文字拦截测试绿 ✅ |
 | P10 | VLM 多人帧逐脸关联 | DeepSeek-V4.1-Flash 图像理解替 mock VLM 复核 | 多人帧一致性断言绿 |
-| P11 | 资产结构化 spec / propAnchor 过滤 / sampleFps 抽帧 | 接口表 10–12 行二期注记落地 | 对应端点契约测试绿 |
+| P11 | 资产结构化 spec / propAnchor 过滤 / sampleFps 抽帧 ✅ | `spec` 对象落 spec_text 且读回结构化；`/props?propAnchor=` 过滤；`/media/identity` sampleFps 抽帧逐帧度量 | Java 25 / 网关 36 / agent 379 全绿 ✅ |
 | P12 | 真实计费生产化 | 即梦 VIP 或官方 API key；积分账本↔平台账本自动对账 | real run reconcile diff=0 |
 | P13 | 手机 APP | 预留，其他任务完成后再做（2026-12-31 用户确认） | — |
 
