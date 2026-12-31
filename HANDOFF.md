@@ -1,12 +1,12 @@
 # 幻暮（aigc-manju）工作状态交接
 
-> 更新：2026-12-31。**换模型 / 上下文压缩后先读本文件再动手**；会话任务清单用 TaskList 查（#26 pending，其余 completed）。
+> 更新：2026-12-31（goal round 4 收尾）。**换模型 / 上下文压缩后先读本文件再动手**。当前 HEAD=`d6d3a1d`，已推送 origin/main。
 > 本文件是状态快照，不是设计文档；设计口径见 README.md 与 docs/development.md。
 ## 0. 恢复三步
 
 1. 读本文件 + `docs/development.md` §6（坑位实录）+ README 快速开始。
-2. 探端口 8080 / 8001 / 5173；DOWN 就 `pwsh -File scripts/start-backend.ps1` → `pwsh -File scripts/start-frontend.ps1`（加 `-Open` 自动开浏览器）。默认 mock，不烧积分。
-3. 回归基线：`node scripts/studio-live-check.mjs`（36 断言）+ `cd studio-web; npm run build`。付费链路先查余额再动（见 §6.1）。
+2. 探端口 8080 / 8001 / 5173。**本机没有 pwsh（PowerShell 7），只有 Windows PowerShell 5.1**——`scripts/start-backend.ps1`/`start-frontend.ps1` 里的 `Start-Process pwsh` 不适用，需直接起服务：控制面 `mvn -s scripts/maven-settings.xml spring-boot:run`（cwd control-plane，JAVA_HOME=`D:\dev\sdk\jdk17`），网关 `uv run uvicorn media_gateway.app:app --port 8001`（cwd media-gateway，先清 `HUANMU_PROVIDER_*` 保 mock），前端 `npm run dev`（cwd studio-web）。默认 mock，不烧积分。
+3. 回归基线：`node scripts/studio-live-check.mjs`（36 断言）；`cd studio-web; npm run build`；Java `mvn test`（34）；网关 `pytest`（45）；agent `pytest`（379）。付费链路先查余额再动（见 §6.1）。
 
 ## 1. 项目一句话
 
@@ -14,21 +14,22 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 
 ## 2. 仓库与版本
 
-- 本地 `D:\dev\ideaWork\aigc-manju`；远端 https://github.com/xiaozheng-1810/aigc-manju ，main=`8188e86`，工作树干净、无未推 commit。
-- 近期链：`e82ea02`(启动脚本) → `f78aee7`(设计系统移植) → `8188e86`(折叠分页+真实样片+脚本增强+36 断言)。
+- 本地 `D:\dev\ideaWork\aigc-manju`；远端 https://github.com/xiaozheng-1810/aigc-manju ，main=`d6d3a1d`，工作树干净、无未推 commit。
+- 近期链（2026-12-31 本轮）：`2486594`(MEDIA 按钮) → `a8b7007`(P5) → `a5583f4`(P8/P9 网关) → `ccfc386`(P8/P9 控制面) → `a408587`(P11) → `8f4fde6`(P10) → `e08504b`(P2 认证/归属) → `8638554`(P7) → `7f0082d`(P2 行级访问) → `6c67756`(/sample 质检入口) → `a099673`(P2 公网部署/403) → `f7d4feb`(P12 自动对账) → `95143bc`(接口文档/schema) → `d6d3a1d`(HANDOFF 未完成清单)。
 - tags r0–r6 在；**r8 未打**（等付费复跑，见 §6.1）。
-- 推送只走 `pwsh -File scripts/git-push.ps1`：先探 7897（Clash Verge），不通自动回退系统代理端口（2026-12-31 用户新梯子在 **7892**，实测 GitHub 200）；都不通 exit 2，**不代起**，提示用户自开后复跑。
+- 推送只走 `scripts/git-push.ps1`：先探 7897（Clash Verge），不通自动回退系统代理端口（2026-12-31 用户新梯子在 **7892**，实测 GitHub 200）；都不通 exit 2，**不代起**，提示用户自开后复跑。**坑**：PowerShell 5.1 按 ANSI 读无 BOM 的 UTF-8 脚本会乱码解析失败 → 生成一份带 BOM 的临时副本（放回 `scripts/` 下以保 `$PSScriptRoot` 正确）再执行，跑完删掉；不要改仓库文件编码。
 
 ## 3. 环境路径（本机 Windows，pwsh 7，Bash 禁用）
 
 - JDK17 `D:\dev\sdk\jdk17`；mvn `D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd`（`-s scripts\maven-settings.xml`）
 - python `D:\dev\sdk\python-3.14.6\python.exe`；uv `%USERPROFILE%\.local\bin\uv.exe`
 - ffmpeg/ffprobe `D:\dev\software\FFmpeg\`；git `C:\Program Files\Git\cmd\git.exe`
-- 服务日志：`%TEMP%\cp-live.log` / `gw-mock.log` / `studio-dev.log`
+- 服务日志：`%TEMP%\cp-live.log`（控制面）/ `gw-mock.log` + `gw-err.log`（网关）/ `studio-dev.log`
 
 ## 4. 服务状态（2026-12-31 实测）
 
-三端口全 DOWN（机器久未运行，属正常）。起后：控制面 :8080（就绪探针 `/api/flow/templates`，**`/api/health` 是 404**）、网关 :8001 mock、vite :5173（`/api`→8080、`/gw`→8001）。
+- 控制面 :8080 **LISTEN**（认证默认关闭 auth-off，就绪探针 `/api/flow/templates`，**`/api/health` 是 404**）；网关 :8001 **LISTEN**（mock）；vite :5173 **DOWN**（需先起前端）。启动命令见 §0 第 2 条。
+- Docker Desktop：**未运行**（`docker ps` 报 `npipe:////./pipe/dockerDesktopLinuxEngine` 找不到，`com.docker.service` Stopped）；`dreamina-canvas` CLI 不在 PATH；代理 7892 可通、7897 不通。
 
 ## 5. 已完成（不要重做）
 
@@ -80,6 +81,12 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 - 内置浏览器：/projects 页 AX 巨大（686 runs）会截断 → 截断 AX 下 getByRole 语义查询报错；改坐标点击或 DOM `evaluate`（**字符串源**，非函数）；screenshot 要路径须 `emit:false` 后 write；临时 tab 验完关。
 - GitHub 直连 reset；推送只走 git-push.ps1（clash 代理）。
 - R8REAL-152628 账本是**修复前快照**：视频 est=actual=8，即梦真扣 10；对外口径须注明（前端卡片已注）。
+- **本机无 pwsh**：只有 Windows PowerShell 5.1；`scripts/*.ps1` 是 PowerShell 7 语法且含中文无 BOM，5.1 下直接 `& script.ps1` 会解析失败/执行策略报错。启动服务用 §0 的直启命令；推送用「带 BOM 临时副本」办法。
+- **faster-whisper 1.2.1 与 av 19.1.0 不兼容**（`av.open(..., metadata_errors=)` 报 TypeError）：`quality.py` 用 ffmpeg 先解码成 16k 单声道数组再喂模型，绕开 `decode_audio`。
+- **RapidOCR 装的是 `rapidocr_onnxruntime`（uv 解析为 1.4.4）**：`RapidOCR()(str(path))` 返回 (结果列表, 耗时)；模型在 `data/models/hf`（HF_HOME 已在 quality.py 设默认）。
+- **平台对账 CLI 缺失必须 fail-closed**：`platform_credits_for` 整段包 try（含 `jimeng.canvas_id()`），否则 FileNotFoundError 会 500；查不到 → `platform=None, mismatch=True, ok=False`。
+- **`data/manju.db` 出现 5 个「R5 容器冒烟」项目（id 1141–1145）**：非本会话创建；未清理，待用户决定。
+- **后台任务提醒**：`pwsh-652293c81ebc4980` 已 kill；无其他后台 job 在跑。
 
 ## 9. 关键文件索引
 
