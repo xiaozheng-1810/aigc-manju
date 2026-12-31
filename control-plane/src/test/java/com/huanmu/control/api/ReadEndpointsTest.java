@@ -140,7 +140,7 @@ class ReadEndpointsTest {
         try {
             Map<String, Object> resp = new com.fasterxml.jackson.databind.ObjectMapper()
                 .convertValue(media.qualityCheck(501), Map.class);
-            assertEquals(501, resp.get("shotId"));
+            assertEquals(501L, ((Number) resp.get("shotId")).longValue());
             assertNotNull(resp.get("quality"));
         } catch (IllegalStateException e) {
             // 无网关不影响契约：质量门为只读可选检查，不改变 DAG 主流程

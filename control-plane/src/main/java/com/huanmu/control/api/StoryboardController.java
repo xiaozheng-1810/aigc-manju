@@ -65,15 +65,19 @@ public class StoryboardController {
         return ApiResponse.ok(Map.of("items", rows));
     }
 
-    /** R4-6：道具三态账本 + 断点定位（持有者变化未声明转移 / 出账未声明）。 */
+    /** R4-6：道具三态账本 + 断点定位（持有者变化未声明转移 / 出账未声明）。P11：propAnchor 按道具锚过滤。 */
     @GetMapping("/{storyboardId}/props")
-    public Map<String, Object> props(@PathVariable long storyboardId) {
+    public Map<String, Object> props(@PathVariable long storyboardId,
+                                     @RequestParam(required = false) String propAnchor) {
+        String filter = (propAnchor == null || propAnchor.isBlank()) ? null : propAnchor.trim();
         List<Map<String, Object>> ledger = jdbc.queryForList(
             "SELECT pl.shot_no AS shotNo, pa.anchor_code AS prop, pl.init_pos AS initPos, " +
             "ha.anchor_code AS holder, pl.end_state AS endState " +
             "FROM prop_ledger pl JOIN asset_anchor pa ON pa.id=pl.prop_anchor_id " +
             "LEFT JOIN asset_anchor ha ON ha.id=pl.holder_anchor_id " +
-            "WHERE pl.storyboard_id=? AND pl.is_deleted=0 ORDER BY pa.anchor_code, pl.shot_no", storyboardId);
+            "WHERE pl.storyboard_id=? AND pl.is_deleted=0" + (filter != null ? " AND pa.anchor_code=?" : "") +
+            " ORDER BY pa.anchor_code, pl.shot_no",
+            filter != null ? new Object[]{storyboardId, filter} : new Object[]{storyboardId});
         String content = jdbc.queryForObject(
             "SELECT av.content_json FROM artifact_version av JOIN storyboard sb ON sb.run_id=av.run_id " +
             "WHERE sb.id=? AND av.artifact_type='storyboard' ORDER BY av.id DESC LIMIT 1", String.class, storyboardId);
@@ -90,6 +94,7 @@ public class StoryboardController {
                 while (fields.hasNext()) {
                     var e = fields.next();
                     String prop = e.getKey(), holder = e.getValue().asText();
+                    if (filter != null && !filter.equals(prop)) continue;
                     seen.add(prop);
                     String old = carry.get(prop);
                     if (old != null && !old.equals(holder)) {

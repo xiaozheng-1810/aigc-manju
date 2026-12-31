@@ -83,6 +83,7 @@ class IdentityReq(BaseModel):
     shotNo: int
     anchors: list[str]
     refs: dict[str, str] = {}
+    sampleFps: float | None = None   # P11：按帧率从镜头视频抽帧逐帧度量；缺省用首帧图
 
 
 class QualityReq(BaseModel):
@@ -253,7 +254,6 @@ def views(req: ViewsReq):
 @app.post("/media/identity")
 def identity(req: IdentityReq):
     d = run_dir(req.runNo)
-    frame = d / f"shot{req.shotNo}.png"
     refs = {}
     for a in req.anchors:
         if a in req.refs:
@@ -263,6 +263,30 @@ def identity(req: IdentityReq):
             if f is None:
                 raise HTTPException(400, f"锚点无参考脸: {a}")
             refs[a] = f
+    if req.sampleFps and req.sampleFps > 0:
+        # P11 sampleFps：从镜头视频按帧率抽帧，逐帧度量取最差（任一帧 FAIL 即 FAIL；无帧 UNVERIFIED）
+        video = d / f"shot{req.shotNo}.mp4"
+        if video.is_file():
+            fd = d / f"frames{req.shotNo}"
+            fd.mkdir(exist_ok=True)
+            for old in fd.glob("f*.png"):
+                old.unlink()
+            ffmpeg(["-i", video.name, "-vf", f"fps={req.sampleFps}", str(fd.name) + "/f%03d.png"], d)
+            frames = sorted(fd.glob("f*.png"))
+            if frames:
+                per_frame = []
+                for f in frames:
+                    r = vision.check_identity(f, refs)
+                    per_frame.append({"frame": f.name, "results": r})
+                agg = []
+                for anchor in refs:
+                    rows = [next(x for x in pf["results"] if x["anchor"] == anchor) for pf in per_frame]
+                    worst = next((x for x in rows if not x["passed"]), rows[0] if rows else None)
+                    if worst is not None:
+                        agg.append(worst)
+                return {"shotNo": req.shotNo, "results": agg, "threshold": vision.COS_THRESHOLD,
+                        "sampleFps": req.sampleFps, "frames": len(frames), "perFrame": per_frame}
+    frame = d / f"shot{req.shotNo}.png"
     results = vision.check_identity(frame, refs)
     return {"shotNo": req.shotNo, "results": results,
             "threshold": vision.COS_THRESHOLD}
