@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = ROOT / "data" / "models"
-FFMPEG = os.environ.get("HUANMU_FFMPEG") or "ffmpeg"
+from .common import FFMPEG
 
 _ocr = None
 _whisper = None

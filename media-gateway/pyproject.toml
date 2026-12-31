@@ -7,6 +7,8 @@ dependencies = [
     "fastapi>=0.115",
     "opencv-python-headless>=5.1.0.95",
     "uvicorn>=0.30",
+    "rapidocr-onnxruntime>=1.4",
+    "faster-whisper>=1.2",
 ]
 
 [build-system]

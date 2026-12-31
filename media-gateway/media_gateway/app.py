@@ -18,6 +18,7 @@ from . import vision
 from .common import FFPROBE, clip_price, drawtext, ffmpeg, ledger, price, price_row, run_dir, save_ledger
 from .providers import provider_for
 from .workers import WorkerPool
+from . import quality as qquality
 
 POOL = WorkerPool({ch: provider_for(ch) for ch in ("IMAGE", "VIDEO", "AUDIO", "EDIT")})
 
@@ -82,6 +83,13 @@ class IdentityReq(BaseModel):
     shotNo: int
     anchors: list[str]
     refs: dict[str, str] = {}
+
+
+class QualityReq(BaseModel):
+    runNo: str
+    shotNo: int
+    expected: list[str] = []      # 允许出现的字幕/角标文本（OCR）
+    dialogueLine: str = ""        # 台词原文（ASR 语音校对）
 
 
 # ---------- 端点 ----------
@@ -258,3 +266,21 @@ def identity(req: IdentityReq):
     results = vision.check_identity(frame, refs)
     return {"shotNo": req.shotNo, "results": results,
             "threshold": vision.COS_THRESHOLD}
+
+
+# ---------- P8/P9：画面文字（OCR）与语音校对（ASR）质量门 ----------
+
+@app.post("/media/quality")
+def quality(req: QualityReq):
+    """只读质量门：OCR 检出画面可疑文字 + whisper 转写比对台词；产物缺失判 UNVERIFIED 不假通过。"""
+    d = run_dir(req.runNo)
+    img = d / f"shot{req.shotNo}.png"
+    texts = qquality.ocr_image(img)
+    ocr = qquality.ocr_findings(texts, req.expected)
+    ocr["status"] = "PASS" if ocr["pass"] else "FAIL"
+    ocr["fileFound"] = img.is_file()
+    wav = d / f"shot{req.shotNo}.wav"
+    asr = qquality.transcribe(wav)
+    dlg = qquality.dialogue_check(req.dialogueLine, asr) if req.dialogueLine else None
+    passed = ocr["pass"] and (dlg is None or dlg["pass"])
+    return {"shotNo": req.shotNo, "passed": passed, "ocr": ocr, "asr": asr, "dialogue": dlg}
