@@ -43,6 +43,8 @@ export const api = {
   templates: () => cp('/flow/templates'),
   estimate: (no) => cp(`/runs/${no}/media/estimate`, {}),
   reconcile: (no) => cp(`/runs/${no}/reconcile`),
+  runQualityCheck: (no, shotNo) => cp(`/runs/${no}/shots/${shotNo}/quality-check`, {}),
+  runIdentityCheck: (no, shotNo, multiFace = false) => cp(`/runs/${no}/shots/${shotNo}/identity-check`, { multiFace }),
   gwHealth: () => gw('/health'),
   gwQuery: (runNo) => gw('/media/query', { runNo }),
   gwFileUrl: (runNo, name) => `${GW}/media/file?runNo=${encodeURIComponent(runNo)}&name=${encodeURIComponent(name)}`,

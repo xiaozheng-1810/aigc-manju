@@ -173,4 +173,37 @@ public class RunController {
         }
         return ApiResponse.ok(row);
     }
+
+    // ---------- P8/P9/P10/P11：运行级质量门 / 多人帧 / 抽帧（按 runNo + shotNo，供 /sample 一键质检） ----------
+
+    /** 按 runNo+shotNo 找到该镜的 shot_spec（取该项目最新 BOARD 分镜），再走质量门。 */
+    @PostMapping("/runs/{runNo}/shots/{shotNo}/quality-check")
+    public Map<String, Object> runQualityCheck(@PathVariable String runNo, @PathVariable int shotNo,
+                                               jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
+        long shotId = shotIdOf(runNo, shotNo);
+        return ApiResponse.ok(new com.fasterxml.jackson.databind.ObjectMapper()
+            .convertValue(media.qualityCheck(shotId), Map.class));
+    }
+
+    /** P10：多人帧逐脸关联（按 runNo+shotNo）。 */
+    @PostMapping("/runs/{runNo}/shots/{shotNo}/identity-check")
+    public Map<String, Object> runIdentityCheck(@PathVariable String runNo, @PathVariable int shotNo,
+                                                @RequestBody(required = false) Map<String, Object> body,
+                                                jakarta.servlet.http.HttpServletRequest request) {
+        access.requireRun(runNo, request);
+        long shotId = shotIdOf(runNo, shotNo);
+        boolean multiFace = body != null && Boolean.TRUE.equals(body.get("multiFace"));
+        return ApiResponse.ok(new com.fasterxml.jackson.databind.ObjectMapper()
+            .convertValue(media.checkShot(shotId, multiFace), Map.class));
+    }
+
+    private long shotIdOf(String runNo, int shotNo) {
+        Long projectId = jdbc.queryForObject("SELECT project_id FROM wf_run WHERE run_no=?", Long.class, runNo);
+        List<Long> ids = jdbc.queryForList(
+            "SELECT ss.id FROM shot_spec ss JOIN storyboard sb ON sb.id=ss.storyboard_id JOIN wf_run w ON w.id=sb.run_id " +
+            "WHERE w.project_id=? AND ss.shot_no=? AND ss.is_deleted=0 ORDER BY ss.id DESC LIMIT 1", Long.class, projectId, shotNo);
+        if (ids.isEmpty()) throw new IllegalArgumentException("该项目无分镜镜头: shotNo=" + shotNo);
+        return ids.get(0);
+    }
 }

@@ -97,6 +97,39 @@ export function AssetDetailPage() {
   );
 }
 
+/** P8/P9/P10：样片质量门与身份度量（只读；OCR 画面文字 + whisper 语音校对 + 多人帧逐脸）。 */
+function SampleQuality({ runNo, shotNo }: { runNo: string; shotNo: number }) {
+  const q = useMutation({ mutationFn: () => api.runQualityCheck(runNo, shotNo) });
+  const idm = useMutation({ mutationFn: () => api.runIdentityCheck(runNo, shotNo, true) });
+  const qd: any = q.data?.quality;
+  const md: any = idm.data?.measure;
+  return (
+    <div className="mt-3 space-y-2 rounded border border-slate-800 p-3">
+      <p className="text-xs text-slate-400">质量门（镜{shotNo}）：OCR 画面文字 + whisper 语音校对 + 多人帧逐脸</p>
+      <div className="flex flex-wrap gap-2">
+        <button className="rounded bg-slate-700 px-3 py-1 text-xs text-white" disabled={q.isPending} onClick={() => q.mutate()}>质检镜{shotNo}</button>
+        <button className="rounded border border-slate-700 px-3 py-1 text-xs text-slate-300" disabled={idm.isPending} onClick={() => idm.mutate()}>多人帧身份度量</button>
+      </div>
+      {q.error && <p className="text-xs text-rose-400">质检失败：{String((q.error as Error).message)}</p>}
+      {qd && (
+        <>
+          <p className="text-xs">结论：<b className={qd.passed ? 'text-emerald-400' : 'text-amber-400'}>{qd.passed ? 'PASS' : (qd.ocr?.pass ? '待确认（UNVERIFIED）' : 'FAIL')}</b>
+            <span className="ml-2 text-slate-500">OCR {qd.ocr?.status} · 检出 {qd.ocr?.detected?.length ?? 0} 条 · 可疑 {qd.ocr?.unexpected?.length ?? 0} 条</span></p>
+          {(qd.ocr?.unexpected?.length ?? 0) > 0 && <p className="text-xs text-rose-400">可疑画面文字：{qd.ocr.unexpected.join(' / ')}</p>}
+          {qd.dialogue && <p className="text-xs text-slate-400">语音校对：{qd.dialogue.status} · 相似度 {qd.dialogue.similarity ?? '-'} · 转写「{qd.asr?.text || '（空）'}」</p>}
+          {!qd.ocr?.fileFound && <p className="text-xs text-slate-500">该镜首帧文件缺失（未提交出片）→ 不假通过。</p>}
+        </>
+      )}
+      {idm.error && <p className="text-xs text-rose-400">身份度量失败：{String((idm.error as Error).message)}</p>}
+      {idm.isPending && <p className="text-xs text-slate-500">度量中…</p>}
+      {md && (
+        <p className="text-xs text-slate-400">多人帧：检出 {md.results?.[0]?.faceCount ?? 0} 张脸 · {md.results?.length ?? 0} 个锚点 ·
+          {md.results?.map((r: any) => `${r.anchor} ${r.status}(${r.cosSim ?? '-'})`).join(' / ')}</p>
+      )}
+    </div>
+  );
+}
+
 export function SamplePage() {
   const { run, view, tasks } = useMediaRun();
   const { projects, pid, setPid } = useProjectPicker();
@@ -121,6 +154,7 @@ export function SamplePage() {
       {run && <p className="mb-2 text-xs text-slate-400">{run.runNo} · {view.data?.status}</p>}
       <Table head={['镜', '通道', '状态', '预估', '实扣', '产物']}
         rows={(tasks?.tasks ?? []).map((t: any) => [t.shotNo, t.channel, t.status, t.estCredit, t.actualCredit, t.file ?? '-'])} />
+      {run && <SampleQuality runNo={run.runNo} shotNo={1} />}
       {run && <div className="mt-3"><GateButtons runNo={run.runNo} steps={view.data?.steps ?? []} /></div>}
     </Card>
     <RealSamples />
