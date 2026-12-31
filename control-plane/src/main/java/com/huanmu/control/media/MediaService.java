@@ -344,22 +344,32 @@ public class MediaService {
         return okWith(taskId, "identity_check", runNo, "media.identity", content);
     }
 
-    /** 单镜身份度量（POST /api/shots/{shotId}/identity-check 与 DAG identity 步骤共用）。 */
+    /** 单镜身份度量（POST /api/shots/{shotId}/identity-check 与 DAG identity 步骤共用）。
+     *  P10：multiFace=true 时度量该镜全部角色（多人帧逐脸关联），否则只度量主体 chars[0]。 */
     public JsonNode checkShot(long shotId) {
+        return checkShot(shotId, false);
+    }
+
+    public JsonNode checkShot(long shotId, boolean multiFace) {
         long[] ctx = shotContext(shotId);
         int no = (int) ctx[1];
         JsonNode shot = shotOf(shotId);
         List<String> anchors = new ArrayList<>();
         JsonNode chars = shot.path("chars");
-        if (chars.size() > 0) anchors.add(chars.get(0).asText());   // 主体口径，同 DAG identity
+        if (multiFace) {
+            chars.forEach(c -> anchors.add(c.asText()));
+        } else if (chars.size() > 0) {
+            anchors.add(chars.get(0).asText());   // 主体口径，同 DAG identity
+        }
         if (anchors.isEmpty()) throw new IllegalStateException("镜头无角色锚点，无法做身份度量");
-        JsonNode resp = measureShot(shotContextRunNo(shotId), no, anchors, ctx[2], ctx[0]);
+        JsonNode resp = measureShot(shotContextRunNo(shotId), no, anchors, ctx[2], ctx[0], multiFace);
         boolean red = false;
         for (JsonNode r : resp.path("results")) red |= !r.path("passed").asBoolean();
         ObjectNode out = NF.objectNode();
         out.put("shotId", shotId);
         out.set("measure", resp);
         out.put("red", red);
+        out.put("multiFace", multiFace);
         return out;
     }
 
@@ -413,6 +423,10 @@ public class MediaService {
     }
 
     private JsonNode measureShot(String runNo, int shotNo, List<String> anchors, long projectId, long sbId) {
+        return measureShot(runNo, shotNo, anchors, projectId, sbId, false);
+    }
+
+    private JsonNode measureShot(String runNo, int shotNo, List<String> anchors, long projectId, long sbId, boolean multiFace) {
         ObjectNode req = NF.objectNode();
         req.put("runNo", runNo);
         req.put("shotNo", shotNo);
@@ -425,6 +439,7 @@ public class MediaService {
                 "WHERE a.project_id=? AND a.anchor_code=? AND ri.view='FRONT' AND ri.is_deleted=0 AND a.is_deleted=0", projectId, a);
             if (!rows.isEmpty()) refs.put(a, (String) rows.get(0).get("image_ref"));
         }
+        if (multiFace) req.put("multiFace", true);
         JsonNode resp = gateway.post("/media/identity", req);
         List<Long> shotIds = jdbc.queryForList("SELECT id FROM shot_spec WHERE storyboard_id=? AND shot_no=?", Long.class, sbId, shotNo);
         Long shotId = shotIds.isEmpty() ? null : shotIds.get(0);

@@ -84,6 +84,7 @@ class IdentityReq(BaseModel):
     anchors: list[str]
     refs: dict[str, str] = {}
     sampleFps: float | None = None   # P11：按帧率从镜头视频抽帧逐帧度量；缺省用首帧图
+    multiFace: bool = False          # P10：多人帧逐脸关联（检全部脸，为每个锚点找最佳匹配）
 
 
 class QualityReq(BaseModel):
@@ -287,6 +288,10 @@ def identity(req: IdentityReq):
                 return {"shotNo": req.shotNo, "results": agg, "threshold": vision.COS_THRESHOLD,
                         "sampleFps": req.sampleFps, "frames": len(frames), "perFrame": per_frame}
     frame = d / f"shot{req.shotNo}.png"
+    if req.multiFace:
+        results = vision.check_multi_face(frame, refs, expected=req.anchors)
+        return {"shotNo": req.shotNo, "results": results,
+                "threshold": vision.COS_THRESHOLD, "multiFace": True}
     results = vision.check_identity(frame, refs)
     return {"shotNo": req.shotNo, "results": results,
             "threshold": vision.COS_THRESHOLD}

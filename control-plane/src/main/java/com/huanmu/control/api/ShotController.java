@@ -19,8 +19,10 @@ public class ShotController {
     }
 
     @PostMapping("/{shotId}/identity-check")
-    public Map<String, Object> identityCheck(@PathVariable long shotId) {
-        return ApiResponse.ok(om.convertValue(media.checkShot(shotId), Map.class));
+    public Map<String, Object> identityCheck(@PathVariable long shotId,
+                                             @RequestBody(required = false) Map<String, Object> body) {
+        boolean multiFace = body != null && Boolean.TRUE.equals(body.get("multiFace"));
+        return ApiResponse.ok(om.convertValue(media.checkShot(shotId, multiFace), Map.class));
     }
 
     /** P8/P9：画面文字（OCR）+ 语音校对（ASR）质量门。 */
