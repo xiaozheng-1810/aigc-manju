@@ -19,6 +19,7 @@ from .common import FFPROBE, clip_price, drawtext, ffmpeg, ledger, price, price_
 from .providers import provider_for
 from .workers import WorkerPool
 from . import quality as qquality
+from . import platform_reconcile
 
 POOL = WorkerPool({ch: provider_for(ch) for ch in ("IMAGE", "VIDEO", "AUDIO", "EDIT")})
 
@@ -313,3 +314,21 @@ def quality(req: QualityReq):
     dlg = qquality.dialogue_check(req.dialogueLine, asr) if req.dialogueLine else None
     passed = ocr["pass"] and (dlg is None or dlg["pass"])
     return {"shotNo": req.shotNo, "passed": passed, "ocr": ocr, "asr": asr, "dialogue": dlg}
+
+
+# ---------- P12：真实计费对账（只读平台账本；mock 任务跳过） ----------
+
+class PlatformReconcileReq(BaseModel):
+    runNo: str
+
+
+@app.post("/media/reconcile/platform")
+def reconcile_platform(req: PlatformReconcileReq):
+    """本地账本 ↔ 即梦平台账本逐资源对账（只读；仅对带 jimengResourceId 的真任务发平台查询）。"""
+    return platform_reconcile.reconcile_platform(req.runNo)
+
+
+@app.get("/media/account")
+def media_account():
+    """只读账户可用积分余额；CLI 不可用返回 None（不假通过）。"""
+    return {"availableCredits": platform_reconcile.account_balance()}
