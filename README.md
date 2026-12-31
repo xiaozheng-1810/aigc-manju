@@ -104,7 +104,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/compose-acceptance.overrid
 | R4 | 一致性三层：锚点三视图/道具账本/尾帧链 + YuNet/SFace 真实余弦 + 换脸标红 | ✅ tag `r4` |
 | R5 | Provider 四通道 + 样片门 + best-of-2 + 对账 + 并发不超扣 | ✅ tag `r5` |
 | R6 | EvalOps + 规则装配器 + 四个王牌用例 + 全量回归 | ✅ tag `r6` |
-| R7（可选） | 前端工程化（React 19 + Vite），17 页全量接真实 API | ⏳ |
+| R7（可选） | 前端工程化（React 19 + Vite），17 页全量接真实 API | ✅ T6 已验收（17 路由、live-check 36 断言） |
 | R8 | 真实模型接入：文本闭环（DeepSeek-V4.1-Flash + judge）；即梦媒体适配器+价表校准就绪、真实冒烟待积分 | ✅ 文本 / ⏸ 媒体 |
 | 二期 P3 | MCP server（stdio 6 tool）+ 外部客户端一次生产冒烟 | ✅ |
 
@@ -125,4 +125,4 @@ docker compose -f deploy/docker-compose.yml -f deploy/compose-acceptance.overrid
 - SQLite 单机单写者；多用户权限二期；MCP server 已实装（P3，`mcp-server/server.py`）。
 - 崩溃钩子 `crashPoint`（run 输入）仅测试用：三点位 halt(93) + flag 闩一次性；生产路径不携带该字段即无影响。
 - 规则块 md 现读热生效；DB 登记指纹滞后时 `GET /api/skills/blocks/{code}` 标 `stale=true`，重跑 `init-db.py` 对齐。
-- 前端一期为 16 页原型（LIVE 桥覆盖 runs/timeline/gates）；R2–R6 全量接真实 API 的工程化前端留 R7 加分项。
+- 前端一期原型 16 页（LIVE 桥覆盖 runs/timeline/gates）已保留；T6/R7 工程化前端 studio-web 17 路由全量接真实 API（live-check 36 断言绿）。

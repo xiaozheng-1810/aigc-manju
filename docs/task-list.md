@@ -53,7 +53,7 @@
 | P10 | VLM 多人帧逐脸关联 | DeepSeek-V4.1-Flash 图像理解替 mock VLM 复核 | 多人帧一致性断言绿 |
 | P11 | 资产结构化 spec / propAnchor 过滤 / sampleFps 抽帧 | 接口表 10–12 行二期注记落地 | 对应端点契约测试绿 |
 | P12 | 真实计费生产化 | 即梦 VIP 或官方 API key；积分账本↔平台账本自动对账 | real run reconcile diff=0 |
-| P13 | 手机 APP | 长期占位，明确不做 | — |
+| P13 | 手机 APP | 预留，其他任务完成后再做（2026-12-31 用户确认） | — |
 
 ## 三、建议顺序
 

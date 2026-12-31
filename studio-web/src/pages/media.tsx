@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { Card, GateButtons, RunPicker, State, Table, useMediaRun } from '../ui';
 
@@ -99,9 +99,24 @@ export function AssetDetailPage() {
 
 export function SamplePage() {
   const { run, view, tasks } = useMediaRun();
+  const { projects, pid, setPid } = useProjectPicker();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => api.createRun({ projectId: Number(pid), stage: 'MEDIA' }),
+    onSuccess: () => qc.invalidateQueries(),
+  });
   return (
     <>
-    <Card title="样片确认（SAMPLE 门）">
+    <Card title="样片确认（SAMPLE 门）" extra={
+      <span className="flex gap-2">
+        <select className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs" value={pid} onChange={(e) => setPid(e.target.value)} aria-label="选择项目">
+          {(projects.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <button className="rounded bg-slate-700 px-3 py-1 text-xs text-white" disabled={!pid || m.isPending} onClick={() => m.mutate()}>发起 MEDIA 运行</button>
+      </span>
+    }>
+      {m.error && <p className="mb-2 text-xs text-rose-400">发起失败：{String((m.error as Error).message)}</p>}
+      {m.isSuccess && <p className="mb-2 text-xs text-emerald-400">已发起 {m.data?.runNo ?? ''}，默认 mock 不烧积分。</p>}
       {!run && <p className="text-xs text-slate-500">暂无提交过媒体的 MEDIA 运行。</p>}
       {run && <p className="mb-2 text-xs text-slate-400">{run.runNo} · {view.data?.status}</p>}
       <Table head={['镜', '通道', '状态', '预估', '实扣', '产物']}
