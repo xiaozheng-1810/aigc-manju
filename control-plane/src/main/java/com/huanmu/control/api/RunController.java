@@ -98,9 +98,10 @@ public class RunController {
         return ApiResponse.ok(engine.resume(runNo));
     }
 
-    /** R6-3：评测运行（机判优先 + NA mock judge + 基线回归门）。 */
+    /** R6-3：评测运行（机判优先 + NA mock judge + 基线回归门）。P2：认证开启时需 ADMIN。 */
     @PostMapping("/evals/runs")
-    public Map<String, Object> evalRun(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> evalRun(@RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
+        access.requireAdmin(request);
         String suite = (String) body.getOrDefault("suiteCode", "manju-core");
         String split = (String) body.getOrDefault("split", "ALL");
         Long baseline = body.get("baselineRunId") instanceof Number n ? n.longValue() : null;

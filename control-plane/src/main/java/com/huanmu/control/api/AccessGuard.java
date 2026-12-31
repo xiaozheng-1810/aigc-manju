@@ -25,7 +25,7 @@ public class AccessGuard {
         return request == null ? null : AuthFilter.currentUserId(request);
     }
 
-    /** 校验当前用户对项目的访问权；不通过抛 IllegalArgumentException（400/403 语义由调用方给定）。 */
+    /** 校验当前用户对项目的访问权；不存在 400，越权 403。 */
     public void requireProject(long projectId, HttpServletRequest request) {
         Long uid = userId(request);
         if (uid == null) return;
@@ -34,7 +34,7 @@ public class AccessGuard {
         if (owners.isEmpty()) throw new IllegalArgumentException("项目不存在: " + projectId);
         Long owner = owners.get(0);
         if (owner != null && !owner.equals(uid)) {
-            throw new IllegalArgumentException("无权访问该项目（归属其他用户）: " + projectId);
+            throw new AccessDeniedException("无权访问该项目（归属其他用户）: " + projectId);
         }
     }
 
@@ -48,7 +48,7 @@ public class AccessGuard {
         if (owners.isEmpty()) throw new IllegalArgumentException("运行不存在: " + runNo);
         Long owner = owners.get(0);
         if (owner != null && !owner.equals(uid)) {
-            throw new IllegalArgumentException("无权访问该运行（归属其他用户）: " + runNo);
+            throw new AccessDeniedException("无权访问该运行（归属其他用户）: " + runNo);
         }
     }
 
@@ -62,7 +62,7 @@ public class AccessGuard {
         if (owners.isEmpty()) throw new IllegalArgumentException("分镜不存在: " + storyboardId);
         Long owner = owners.get(0);
         if (owner != null && !owner.equals(uid)) {
-            throw new IllegalArgumentException("无权访问该分镜（归属其他用户）: " + storyboardId);
+            throw new AccessDeniedException("无权访问该分镜（归属其他用户）: " + storyboardId);
         }
     }
 
@@ -76,7 +76,7 @@ public class AccessGuard {
         if (owners.isEmpty()) throw new IllegalArgumentException("镜头不存在: " + shotId);
         Long owner = owners.get(0);
         if (owner != null && !owner.equals(uid)) {
-            throw new IllegalArgumentException("无权访问该镜头（归属其他用户）: " + shotId);
+            throw new AccessDeniedException("无权访问该镜头（归属其他用户）: " + shotId);
         }
     }
 
@@ -89,7 +89,7 @@ public class AccessGuard {
         if (owners.isEmpty()) throw new IllegalArgumentException("锚点不存在: " + anchorId);
         Long owner = owners.get(0);
         if (owner != null && !owner.equals(uid)) {
-            throw new IllegalArgumentException("无权访问该锚点（归属其他用户）: " + anchorId);
+            throw new AccessDeniedException("无权访问该锚点（归属其他用户）: " + anchorId);
         }
     }
 
@@ -99,7 +99,7 @@ public class AccessGuard {
         if (uid == null) return;
         List<String> roles = jdbc.queryForList("SELECT role FROM app_user WHERE id=? AND is_deleted=0", String.class, uid);
         if (roles.isEmpty() || !"ADMIN".equals(roles.get(0))) {
-            throw new IllegalArgumentException("需要管理员权限");
+            throw new AccessDeniedException("需要管理员权限");
         }
     }
 }

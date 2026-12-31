@@ -18,9 +18,11 @@ import java.util.Map;
 public class GovernanceController {
 
     private final JdbcTemplate jdbc;
+    private final AccessGuard access;
 
-    public GovernanceController(JdbcTemplate jdbc) {
+    public GovernanceController(JdbcTemplate jdbc, AccessGuard access) {
         this.jdbc = jdbc;
+        this.access = access;
     }
 
     private static Map<String, Object> row(Map<String, Object> m) {
@@ -781,7 +783,9 @@ public class GovernanceController {
     }
 
     @PostMapping("/users")
-    public Map<String, Object> createUser(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> createUser(@RequestBody Map<String, Object> body,
+                                          jakarta.servlet.http.HttpServletRequest request) {
+        access.requireAdmin(request);
         String username = (String) body.get("username");
         String apiKey = (String) body.get("apiKey");
         if (username == null || username.isBlank() || apiKey == null || apiKey.isBlank()) {

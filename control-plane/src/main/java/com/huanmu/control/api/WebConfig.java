@@ -35,6 +35,13 @@ public class WebConfig implements WebMvcConfigurer {
 
     @RestControllerAdvice
     static class Errors {
+        /** P2：越权/权限不足 → 403（须排在 IllegalArgumentException 之前，按最具体异常匹配）。 */
+        @ExceptionHandler(AccessDeniedException.class)
+        @ResponseStatus(HttpStatus.FORBIDDEN)
+        Map<String, Object> forbidden(AccessDeniedException e) {
+            return ApiResponse.error(403, e.getMessage());
+        }
+
         @ExceptionHandler(IllegalArgumentException.class)
         @ResponseStatus(HttpStatus.BAD_REQUEST)
         Map<String, Object> badRequest(IllegalArgumentException e) {
