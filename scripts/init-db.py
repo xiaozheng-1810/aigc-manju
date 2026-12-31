@@ -303,6 +303,28 @@ def main() -> int:
     n_case = conn.execute("SELECT COUNT(*) FROM eval_case").fetchone()[0]
     print(f"OK  seed-eval-p6.sql 执行完成（累计 {n_suite} 套 {n_case} 条）")
 
+    # 迁移：P5 规则块 8→28，旧库补 20 条绑定（新库 seed.sql 已含，INSERT OR IGNORE 幂等）
+    p5_bindings = [
+        ("storyboard", "establishing-shot"), ("storyboard", "eyeline-match"),
+        ("storyboard", "shot-size-progression"), ("storyboard", "screen-direction"),
+        ("storyboard", "cut-on-action"), ("storyboard", "closeup-motivation"),
+        ("storyboard", "scene-geography"), ("storyboard", "insert-shot-purpose"),
+        ("storyboard", "dialogue-shot-coverage"), ("storyboard", "continuity-wardrobe"),
+        ("script", "beat-structure"), ("script", "scene-goal-conflict"),
+        ("script", "cliffhanger-hook"), ("script", "character-voice"),
+        ("script", "exposition-rule"), ("script", "script-duration-budget"),
+        ("asset", "tri-view-reference"), ("asset", "scene-anchor-consistency"),
+        ("asset", "prop-anchor-registry"), ("asset", "negative-prompt-hygiene"),
+    ]
+    for task_type, block_code in p5_bindings:
+        conn.execute(
+            "INSERT OR IGNORE INTO task_type_binding (task_type, block_id, required, budget_chars) "
+            "SELECT ?, id, 0, ? FROM skill_block WHERE block_code=?",
+            (task_type, 12000 if task_type == "storyboard" else 8000, block_code),
+        )
+    n_bind_total = conn.execute("SELECT COUNT(*) FROM task_type_binding WHERE is_deleted=0").fetchone()[0]
+    print(f"OK  迁移 task_type_binding：P5 规则块 8→28（绑定 {n_bind_total} 条）")
+
     conn.commit()
     tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("project", "judge_rule", "skill_block", "task_type_binding", "price_table", "asset_anchor")}

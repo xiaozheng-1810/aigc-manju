@@ -206,6 +206,48 @@ SELECT 'asset', id, 1, 8000 FROM skill_block WHERE block_code='prop-continuity';
 INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
 SELECT 'asset', id, 0, 8000 FROM skill_block WHERE block_code='lighting-named-source';
 
+-- P5：规则块 8→28，新 20 块绑定（storyboard +10 / script +6 / asset +4；required 默认 0，候选按优先级装配）
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='establishing-shot';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='eyeline-match';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='shot-size-progression';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='screen-direction';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='cut-on-action';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='closeup-motivation';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='scene-geography';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='insert-shot-purpose';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='dialogue-shot-coverage';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'storyboard', id, 0, 12000 FROM skill_block WHERE block_code='continuity-wardrobe';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'script', id, 0, 8000 FROM skill_block WHERE block_code='beat-structure';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'script', id, 0, 8000 FROM skill_block WHERE block_code='scene-goal-conflict';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'script', id, 0, 8000 FROM skill_block WHERE block_code='cliffhanger-hook';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'script', id, 0, 8000 FROM skill_block WHERE block_code='character-voice';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'script', id, 0, 8000 FROM skill_block WHERE block_code='exposition-rule';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'script', id, 0, 8000 FROM skill_block WHERE block_code='script-duration-budget';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'asset', id, 0, 8000 FROM skill_block WHERE block_code='tri-view-reference';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'asset', id, 0, 8000 FROM skill_block WHERE block_code='scene-anchor-consistency';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'asset', id, 0, 8000 FROM skill_block WHERE block_code='prop-anchor-registry';
+INSERT INTO task_type_binding (task_type, block_id, required, budget_chars)
+SELECT 'asset', id, 0, 8000 FROM skill_block WHERE block_code='negative-prompt-hygiene';
+
 -- 演示资产锚点（青霄宗）
 INSERT OR IGNORE INTO asset_anchor (project_id, anchor_code, anchor_type, identity_lock, lock_enabled, spec_text) VALUES
  (1001, '@CHR_沈青梧', 'CHR', '{"marks":["左腕旧剑伤"],"hair":"束发木簪"}', 1, '17岁外门弟子，粗布灰袍打补丁，眉眼倔强，左腕旧剑伤，束发木簪'),

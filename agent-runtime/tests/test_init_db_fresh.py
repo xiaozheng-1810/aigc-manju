@@ -21,7 +21,7 @@ def test_fresh_db_seeds_bindings_and_baseline(tmp_path):
     n_anchor = c.execute("SELECT COUNT(*) FROM asset_anchor").fetchone()[0]
     types = {t for (t,) in c.execute("SELECT DISTINCT task_type FROM task_type_binding")}
     assert n_rule == 138, n_rule
-    assert n_bind == 11 and types == {"storyboard", "script", "asset"}, (n_bind, types)
+    assert n_bind == 31 and types == {"storyboard", "script", "asset"}, (n_bind, types)
     assert n_price >= 8, n_price
     assert n_anchor > 0, n_anchor
     # 幂等：二跑不增行
@@ -29,4 +29,4 @@ def test_fresh_db_seeds_bindings_and_baseline(tmp_path):
                         capture_output=True, text=True)
     assert r2.returncode == 0, r2.stderr
     assert c.execute("SELECT COUNT(*) FROM judge_rule").fetchone()[0] == 138
-    assert c.execute("SELECT COUNT(*) FROM task_type_binding").fetchone()[0] == 11
+    assert c.execute("SELECT COUNT(*) FROM task_type_binding").fetchone()[0] == 31

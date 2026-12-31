@@ -77,7 +77,7 @@ ok(allTok.length > 0, 'budget 路由：令牌全量');
 const rules = await api.judgeRules();
 ok(rules.length === 138, 'rules 路由：138 判据');
 const blocks = await api.blocks();
-ok(blocks.length === 8, 'knowledge 路由：8 规则块');
+ok(blocks.length === 28, 'knowledge 路由：28 规则块');
 const blk = await api.block(blocks[0].blockCode);
 ok(!!blk, 'knowledge 路由：块详情');
 const prev = await api.assemblePreview({ taskType: 'storyboard', budgetChars: 6000 });
