@@ -12,7 +12,7 @@ DB_PATH = Path(os.environ.get("HUANMU_DB", str(ROOT / "data" / "manju.db")))
 
 
 def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(f"file:{DB_PATH.as_posix()}?mode=ro", uri=True)
+    c = sqlite3.connect(f"{DB_PATH.resolve().as_uri()}?mode=ro", uri=True)
     c.row_factory = sqlite3.Row
     return c
 

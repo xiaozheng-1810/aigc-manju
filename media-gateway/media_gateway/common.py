@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.getenv("HUANMU_MEDIA_ROOT") or Path(__file__).resolve().parents[2])
 FFMPEG = os.environ.get("HUANMU_FFMPEG", r"D:\dev\software\FFmpeg\ffmpeg.exe")
 FFPROBE = os.environ.get("HUANMU_FFPROBE", r"D:\dev\software\FFmpeg\ffprobe.exe")
 FONT = os.environ.get("HUANMU_FONT", "C\\\\:/Windows/Fonts/msyh.ttc")   # 滤镜选项层需双反斜杠转义盘符冒号（6.1.1 实测）；容器经 HUANMU_FONT 注入
@@ -19,6 +19,8 @@ W, H, FPS = 640, 360, 24
 
 
 def run_dir(run_no: str) -> Path:
+    if not run_no or not all(c.isalnum() or c in "_-" for c in run_no):
+        raise ValueError("invalid runNo")
     d = ROOT / "data" / "runs" / run_no / "media"
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -27,7 +29,7 @@ def run_dir(run_no: str) -> Path:
 def price_row(channel: str, provider: str = None) -> tuple[float, str]:
     prov = provider or {"IMAGE": "mock-image", "VIDEO": "mock-video",
                         "AUDIO": "mock-audio", "EDIT": "mock-edit"}[channel]
-    with sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True) as c:
+    with sqlite3.connect(f"{DB.resolve().as_uri()}?mode=ro", uri=True) as c:
         row = c.execute(
             "SELECT credit_per_unit, unit FROM price_table WHERE provider=? AND channel=? AND is_deleted=0 ORDER BY effective_from DESC LIMIT 1",
             (prov, channel)).fetchone()
@@ -64,7 +66,9 @@ def ledger(d: Path) -> dict:
 
 
 def save_ledger(d: Path, data: dict) -> None:
-    (d / "tasks.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp = d / "tasks.json.tmp"
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(d / "tasks.json")
 
 
 def drawtext(textfile: str, **kw) -> str:

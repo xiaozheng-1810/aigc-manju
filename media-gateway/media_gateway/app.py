@@ -6,6 +6,7 @@ Java 轮询 /media/query 指数退避回填实扣；悬挂任务 query/submit �
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -127,7 +128,14 @@ def estimate(req: EstimateReq):
 
 
 @app.post("/media/submit")
-def submit(req: SubmitReq):
+async def submit(req: SubmitReq):
+    async with POOL.lock:
+        return _submit(req)
+
+
+def _submit(req: SubmitReq):
+    if len(set(req.keys.values())) != len(req.keys):
+        raise HTTPException(400, "不同任务不能使用相同幂等键")
     d = run_dir(req.runNo)
     book = ledger(d)
     tasks = []
@@ -143,13 +151,15 @@ def submit(req: SubmitReq):
                 raise HTTPException(400, f"缺幂等键: {slot}")
             if key in book:                                   # 幂等：已提交直接返回，不重复生成/扣费
                 rec = book[key]
-                if rec.get("status") in ("PENDING", "RUNNING"):
-                    rec["key"] = key
-                    POOL.enqueue(rec, force=True)             # 悬挂重投
+                if rec["channel"] != channel or rec["shotNo"] != s.shotNo:
+                    raise HTTPException(409, "幂等键已绑定其他任务")
+                rec["key"] = key
                 shot_tasks.append(rec)
                 continue
             cand = int(slot.rsplit(":", 1)[1]) if slot.count(":") == 2 else None
-            rec = {"shotNo": s.shotNo, "channel": channel, "submitId": f"mock-{key[:10]}",
+            provider = POOL.providers[channel]
+            rec = {"shotNo": s.shotNo, "channel": channel, "provider": provider.name,
+                   "submitId": None if provider.real else f"mock-{key[:10]}",
                    "status": "PENDING", "file": None,
                    "estCredit": int(clip_price(channel, POOL.providers[channel].name, s.durationSec)),
                    "actualCredit": 0,
@@ -159,15 +169,16 @@ def submit(req: SubmitReq):
                               "sceneLabel": s.sceneLabel, "charsLabel": s.charsLabel,
                               "faceKey": s.faceKey, "dialogue": s.dialogue, "cand": cand}}
             book[key] = rec
-            POOL.enqueue(rec)
             shot_tasks.append(rec)
-        save_ledger(d, book)
         tasks.extend(shot_tasks)
+    save_ledger(d, book)
+    for rec in tasks:
+        POOL.enqueue(rec)
     return {"tasks": tasks, "dir": str(d)}
 
 
 @app.post("/media/query")
-def query(req: QueryReq):
+async def query(req: QueryReq):
     POOL.requeue_stale(req.runNo)                              # 悬挂任务轮询兜底
     book = ledger(run_dir(req.runNo))
     keys = req.keys or list(book)
@@ -185,16 +196,38 @@ def media_file(runNo: str, name: str):
 
 
 @app.post("/media/edit")
-def edit(req: EditReq):
+async def edit(req: EditReq):
+    result = await asyncio.to_thread(_edit, req)
+    if req.key:
+        async with POOL.lock:
+            d = run_dir(req.runNo)
+            book = ledger(d)
+            if req.key in book and book[req.key]["channel"] != "EDIT":
+                raise HTTPException(409, "幂等键已绑定其他通道")
+            book[req.key] = dict(shotNo=0, channel="EDIT", submitId=f"mock-{req.key[:10]}",
+                                 status="SUCCEEDED", file="film.mp4", estCredit=0, actualCredit=0)
+            save_ledger(d, book)
+    return result
+
+
+def _edit(req: EditReq):
     d = run_dir(req.runNo)
-    lines, subs = [], []
+    lines, subs, audio, filters = [], [], [], []
     t = 0.0
     for s in req.shots:
         vf = d / f"shot{s.shotNo}.mp4"
         if not vf.exists():
             raise HTTPException(400, f"镜头视频缺失: {vf.name}（先提交出片）")
         lines.append(f"file '{vf.name}'")
+        lines.append(f"outpoint {s.durationSec}")
         if s.dialogue and s.dialogue.get("line"):
+            wav = d / f"shot{s.shotNo}.wav"
+            if not wav.is_file():
+                raise HTTPException(400, f"镜头配音缺失: {wav.name}")
+            audio.append(wav.name)
+            delay = round(t * 1000)
+            filters.append(f"[{len(audio)}:a]atrim=duration={s.durationSec},asetpts=PTS-STARTPTS,"
+                           f"adelay={delay}:all=1[voice{len(audio)}]")
             speaker = str(s.dialogue.get("speaker", "")).replace("@CHR_", "")
             sf = d / f"sub{s.shotNo}.txt"
             sf.write_text(f"{speaker}：{s.dialogue['line']}" if speaker else s.dialogue["line"], encoding="utf-8")
@@ -210,7 +243,14 @@ def edit(req: EditReq):
                       enable=f"between(t\\,{a}\\,{b})") for name, a, b in subs]
     chain.append(drawtext("aigc.txt", fontsize="18", fontcolor="white@0.85",
                           x="w-tw-14", y="12", box="1", boxcolor="black@0.35", boxborderw="6"))
-    ffmpeg(["-i", "joined.mp4", "-vf", ",".join(chain),
+    args = ["-i", "joined.mp4"]
+    for wav in audio:
+        args.extend(["-i", wav])
+    if audio:
+        streams = "".join(f"[voice{i+1}]" for i in range(len(audio)))
+        filters.append(f"{streams}amix=inputs={len(audio)}:normalize=0,apad,atrim=duration={t}[mix]")
+        args.extend(["-filter_complex", ";".join(filters), "-map", "0:v", "-map", "[mix]", "-c:a", "aac"])
+    ffmpeg([*args, "-vf", ",".join(chain), "-t", str(t),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "film.mp4"], d)
 
     # 3) ffprobe 验证时长
@@ -218,12 +258,6 @@ def edit(req: EditReq):
                         "-of", "default=noprint_wrappers=1:nokey=1", "film.mp4"],
                        cwd=d, capture_output=True, text=True, timeout=60)
     duration = float(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else t
-    if req.key:                                               # R5：EDIT 通道记账（价 0）
-        book = ledger(d)
-        book[req.key] = {"shotNo": 0, "channel": "EDIT", "submitId": f"mock-{req.key[:10]}",
-                         "status": "SUCCEEDED", "file": "film.mp4",
-                         "estCredit": int(price("EDIT")), "actualCredit": int(price("EDIT"))}
-        save_ledger(d, book)
     return {"path": str(d / "film.mp4"), "durationSec": round(duration, 2), "expectedSec": t,
             "subtitleCount": len(subs), "aigcLabel": req.aigcLabel}
 

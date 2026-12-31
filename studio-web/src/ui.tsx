@@ -114,16 +114,17 @@ export function useLatestRun(stage: string) {
 }
 
 /** MEDIA 页挑最新一个真提交过媒体的 run（崩溃演练 run 无账本，跳过）。 */
-export function useMediaRun() {
+export function useMediaRun(projectId?: string) {
   const q = useRuns();
   const sel = useQuery({
-    queryKey: ['media-run-pick', (q.data ?? []).length],
+    queryKey: ['media-run-pick', projectId, q.data?.[0]?.runNo, (q.data ?? []).length],
     enabled: !!q.data,
     queryFn: async () => {
       let fallback: any = null;
-      for (const r of (q.data ?? []).filter((x: any) => x.stage === 'MEDIA')) {
+      for (const r of (q.data ?? []).filter((x: any) => x.stage === 'MEDIA' && (!projectId || String(x.projectId) === projectId))) {
         const t = await api.gwQuery(r.runNo);
         if (t.tasks.length === 0) continue;
+        if (projectId) return { run: r, tasks: t };
         if (!fallback) fallback = { run: r, tasks: t };
         if (t.tasks.some((x: any) => x.channel === 'EDIT' && x.status === 'SUCCEEDED')) return { run: r, tasks: t };
       }

@@ -2,10 +2,16 @@
 // 控制面响应 {code,msg,data} 解包；网关裸 JSON 原样返回。
 const isBrowser = typeof window !== 'undefined';
 const CP = isBrowser ? '' : (process.env.HUANMU_CP_BASE || 'http://127.0.0.1:8080');
-const GW = isBrowser ? '/gw' : (process.env.HUANMU_GW_BASE || 'http://127.0.0.1:8001');
+const GW = isBrowser ? '' : (process.env.HUANMU_GW_BASE || 'http://127.0.0.1:8001');
 
 async function req(url, opts) {
-  const r = await fetch(url, opts);
+  const headers = new Headers(opts?.headers);
+  if (isBrowser) headers.set('X-Huanmu-Client', 'studio');
+  else if (process.env.HUANMU_API_KEY && url.startsWith(CP + '/api/'))
+    headers.set('X-API-Key', process.env.HUANMU_API_KEY);
+  const r = await fetch(url, { ...opts, headers });
+  if (isBrowser && r.status === 401) window.dispatchEvent(new Event('session-expired'));
+  if (r.status === 403) throw new Error('当前账号没有此操作的权限');
   if (!r.ok) throw new Error(`${url} -> HTTP ${r.status}`);
   return r.json();
 }
@@ -21,6 +27,9 @@ async function gw(path, body) {
 }
 
 export const api = {
+  session: () => cp('/session'),
+  login: (key) => req('/api/session', { method: 'POST', headers: { 'X-API-Key': key } }),
+  logout: () => cp('/session/logout', {}),
   projects: () => cp('/projects'),
   createProject: (b) => cp('/projects', b),
   runs: (projectId) => cp('/runs' + (projectId ? `?projectId=${projectId}` : '')),
@@ -45,7 +54,9 @@ export const api = {
   reconcile: (no) => cp(`/runs/${no}/reconcile`),
   runQualityCheck: (no, shotNo) => cp(`/runs/${no}/shots/${shotNo}/quality-check`, {}),
   runIdentityCheck: (no, shotNo, multiFace = false) => cp(`/runs/${no}/shots/${shotNo}/identity-check`, { multiFace }),
-  gwHealth: () => gw('/health'),
-  gwQuery: (runNo) => gw('/media/query', { runNo }),
-  gwFileUrl: (runNo, name) => `${GW}/media/file?runNo=${encodeURIComponent(runNo)}&name=${encodeURIComponent(name)}`,
+  gwHealth: () => isBrowser ? req('/api/studio/health') : gw('/health'),
+  gwQuery: (runNo) => isBrowser ? req('/api/runs/' + encodeURIComponent(runNo) + '/preview') : gw('/media/query', { runNo }),
+  gwFileUrl: (runNo, name) => isBrowser
+    ? '/api/runs/' + encodeURIComponent(runNo) + '/preview/' + encodeURIComponent(name)
+    : `${GW}/media/file?runNo=${encodeURIComponent(runNo)}&name=${encodeURIComponent(name)}`,
 };

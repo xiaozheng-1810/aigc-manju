@@ -45,7 +45,7 @@ def test_reconcile_missing_platform_data_is_not_passed(tmp_path, monkeypatch):
 
 def test_reconcile_skips_mock_tasks(tmp_path, monkeypatch):
     recs = {
-        "mock-img": {"shotNo": 1, "channel": "IMAGE", "status": "SUCCEEDED", "actualCredit": 12},
+        "mock-img": {"provider": "mock-image", "shotNo": 1, "channel": "IMAGE", "status": "SUCCEEDED", "actualCredit": 12},
         "k-aud": {"shotNo": 1, "channel": "AUDIO", "status": "SUCCEEDED", "actualCredit": 1,
                   "jimengResourceId": "r3"},
     }

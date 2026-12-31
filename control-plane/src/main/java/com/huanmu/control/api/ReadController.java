@@ -28,7 +28,7 @@ public class ReadController {
     public Map<String, Object> listRuns(@RequestParam(required = false) Long projectId) {
         String sql = "SELECT run_no AS runNo, project_id AS projectId, stage, status, " +
             "budget_credit AS budgetCredit, spent_credit AS spentCredit, create_time AS createTime " +
-            "FROM wf_run WHERE is_deleted=0";
+            "FROM wf_run WHERE is_deleted=0" + AccessGuard.scope("project_id");
         List<Map<String, Object>> rows = projectId == null
             ? jdbc.queryForList(sql + " ORDER BY id DESC")
             : jdbc.queryForList(sql + " AND project_id=? ORDER BY id DESC", projectId);
@@ -40,7 +40,7 @@ public class ReadController {
         String sql = "SELECT a.id, a.project_id AS projectId, a.anchor_code AS anchorCode, a.anchor_type AS anchorType, " +
             "a.identity_lock AS identityLock, a.lock_enabled AS lockEnabled, a.spec_text AS specText, " +
             "(SELECT COUNT(*) FROM asset_ref_image r WHERE r.anchor_id=a.id AND r.is_deleted=0) AS refCount " +
-            "FROM asset_anchor a WHERE a.is_deleted=0";
+            "FROM asset_anchor a WHERE a.is_deleted=0" + AccessGuard.scope("a.project_id");
         List<Map<String, Object>> rows = projectId == null
             ? jdbc.queryForList(sql + " ORDER BY a.id")
             : jdbc.queryForList(sql + " AND a.project_id=? ORDER BY a.id", projectId);
@@ -76,6 +76,7 @@ public class ReadController {
             "t.reserved_credit AS reservedCredit, t.actual_credit AS actualCredit, t.brake_status AS brakeStatus, t.version " +
             "FROM budget_token t JOIN wf_run w ON w.id=t.run_id WHERE t.is_deleted=0");
         List<Object> args = new ArrayList<>();
+        sql.append(AccessGuard.scope("w.project_id"));
         if (runNo != null) { sql.append(" AND w.run_no=?"); args.add(runNo); }
         if (projectId != null) { sql.append(" AND w.project_id=?"); args.add(projectId); }
         sql.append(" ORDER BY t.id DESC");
@@ -86,7 +87,7 @@ public class ReadController {
     public Map<String, Object> listStoryboards(@RequestParam(required = false) String runNo) {
         String sql = "SELECT s.id, s.episode_no AS episodeNo, s.target_sec AS targetSec, s.shot_count AS shotCount, " +
             "s.revision_no AS revisionNo, s.status, w.run_no AS runNo " +
-            "FROM storyboard s JOIN wf_run w ON w.id=s.run_id WHERE s.is_deleted=0";
+            "FROM storyboard s JOIN wf_run w ON w.id=s.run_id WHERE s.is_deleted=0" + AccessGuard.scope("w.project_id");
         List<Map<String, Object>> rows = runNo == null
             ? jdbc.queryForList(sql + " ORDER BY s.id DESC")
             : jdbc.queryForList(sql + " AND w.run_no=? ORDER BY s.id DESC", runNo);

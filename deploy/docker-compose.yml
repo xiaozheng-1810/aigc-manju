@@ -4,7 +4,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.control-plane
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ../data:/app/data
       - ../skills:/app/skills
@@ -25,7 +25,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.media-gateway
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     volumes:
       - ../data:/app/data
       - db-data:/app/db
@@ -39,11 +39,12 @@ services:
       HUANMU_PROVIDER_AUDIO: mock
 
   nginx:
-    image: nginx:1.27-alpine
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.studio
     ports:
-      - "8081:80"
+      - "127.0.0.1:8081:80"
     volumes:
-      - ../prototype:/usr/share/nginx/html:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - control-plane

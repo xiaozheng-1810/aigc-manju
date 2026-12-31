@@ -45,13 +45,19 @@ class AccessGuardTest {
     }
 
     @Test
-    void publicProjectOwnerNullAllowedForAnyUser() {
+    void onlySeedProjectIsReadableWhenUnowned() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         // queryForList 返回含 null 的列表（public 模板项目 owner_id NULL）
         when(jdbc.queryForList(contains("owner_id FROM project"), eq(Long.class), eq(1001L)))
             .thenReturn(java.util.Arrays.asList((Long) null));
         AccessGuard g = new AccessGuard(jdbc);
         assertDoesNotThrow(() -> g.requireProject(1001, authed(8)));
+        var post = authed(8);
+        post.setMethod("POST");
+        assertThrows(AccessDeniedException.class, () -> g.requireProject(1001, post));
+        when(jdbc.queryForList(contains("owner_id FROM project"), eq(Long.class), eq(1002L)))
+            .thenReturn(java.util.Arrays.asList((Long) null));
+        assertThrows(AccessDeniedException.class, () -> g.requireProject(1002, authed(8)));
     }
 
     @Test

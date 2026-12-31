@@ -2,7 +2,7 @@
 
 暴露 6 个 tool：run_create / run_gate / run_view / estimate / eval_run / produce。
 produce = 外部 Agent 一次调用走完「项目→四阶段→人工门→成片」生产链（mock/real 随控制面 env）。
-启动：python mcp-server/server.py（env: HUANMU_PLANE / HUANMU_GW 可覆盖默认地址）。
+启动：python mcp-server/server.py（env: HUANMU_PLANE / HUANMU_API_KEY 可覆盖默认地址）。
 """
 from __future__ import annotations
 
@@ -12,19 +12,20 @@ import sys
 import urllib.request
 
 PLANE = os.environ.get("HUANMU_PLANE", "http://127.0.0.1:8080")
-GW = os.environ.get("HUANMU_GW", "http://127.0.0.1:8001")
+KEY = os.environ.get("HUANMU_API_KEY")
+HEADERS = {"X-API-Key": KEY} if KEY else {}
 
 
 def _post(base: str, path: str, obj: dict) -> dict:
     req = urllib.request.Request(
         base + path, data=json.dumps(obj).encode("utf-8"),
-        headers={"Content-Type": "application/json; charset=utf-8"}, method="POST")
+        headers={**HEADERS, "Content-Type": "application/json; charset=utf-8"}, method="POST")
     with urllib.request.urlopen(req, timeout=300) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
 def _get(base: str, path: str) -> dict:
-    with urllib.request.urlopen(base + path, timeout=60) as r:
+    with urllib.request.urlopen(urllib.request.Request(base + path, headers=HEADERS), timeout=60) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
@@ -47,7 +48,7 @@ def run_view(args: dict) -> dict:
 
 
 def estimate(args: dict) -> dict:
-    return _post(GW, "/media/estimate", {
+    return _post(PLANE, "/api/studio/estimate", {
         "shotCount": args["shotCount"],
         "bestOf2Shots": args.get("bestOf2Shots", []),
         "dialogueCount": args.get("dialogueCount", 0),

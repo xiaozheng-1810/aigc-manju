@@ -48,7 +48,7 @@ class JimengError(RuntimeError):
 
 
 def _cli(args: list[str], timeout: int = 600) -> dict:
-    p = subprocess.run(["dreamina-canvas", *args, "--non-interactive", "--format", "json"],
+    p = subprocess.run([os.getenv("HUANMU_JIMENG_CLI") or "dreamina-canvas", *args, "--non-interactive", "--format", "json"],
                        capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     try:
         out = json.loads(p.stdout or p.stderr)
@@ -133,14 +133,42 @@ def _probe_dur(path: Path) -> float:
     return round(float(p.stdout.strip()), 2) if p.returncode == 0 and p.stdout.strip() else 0.0
 
 
-def _run_wait(node_id: str, proj: str) -> dict:
-    run = _cli(["node", "run", "--node-id", node_id, "--project-id", proj,
-                "--wait", "--timeout", "8m"], timeout=560)
+class ReviewRequired(RuntimeError):
+    """提交结果不确定时禁止再次运行节点。"""
+
+
+def check_quote(channel, quote):
+    cap = os.getenv("HUANMU_CAP_" + channel)
+    if cap is not None:
+        amount = quote.get("totalMaxCredits")
+        if type(amount) is not int or not 0 <= amount <= int(cap) or _quote_item_error(quote):
+            raise ReviewRequired(f"{channel} 报价不可用或超过单笔上限")
+
+
+def _run_wait(node_id: str, proj: str, t: dict, **meta) -> dict:
+    save = t.get("_checkpoint", lambda **kw: None)
+    save(phase="SUBMITTING", nodeId=node_id, jimengProjectId=proj, submitId=None, **meta)
+    run = _cli(["node", "run", "--node-id", node_id, "--project-id", proj], timeout=560)
     sid = (run.get("submission") or {}).get("submitId") or ((run.get("items") or [{}])[0].get("submitId"))
     if sid:
-        w = _cli(["operation", "wait", sid, "--project-id", proj], timeout=560)
-        return (w.get("resources") or [{}])[0]
+        save(phase="SUBMITTED", submitId=sid)
+        return _wait(sid, proj)
     return ((run.get("node") or {}).get("resources") or [{}])[0]
+
+
+def _wait(sid, proj):
+    result = _cli(["operation", "wait", sid, "--project-id", proj], timeout=560)
+    return (result.get("resources") or [{}])[0]
+
+
+def _resume(state):
+    if state["phase"] == "READY":
+        return {"resourceId": state["jimengResourceId"]}
+    if state["phase"] == "SUBMITTED" and state.get("submitId"):
+        res = _wait(state["submitId"], state["jimengProjectId"])
+        if (res.get("state") or res.get("status")) in ("success", "succeeded", "SUCCEEDED"):
+            return res
+    raise ReviewRequired("平台受理结果未知，请核查节点后处理")
 
 
 def _credits(res: dict, res_id: str, proj: str):
@@ -176,15 +204,16 @@ def _generate(channel: str, t: dict, prompt: str) -> tuple[str, dict, int | None
         q = _cli(["node", "quote", "--node-id", node_id, "--project-id", proj])
         if _quote_item_error(q) == 5006:            # 规则③：VIP 门换档
             continue
+        check_quote(channel, q)
         break
     else:
         raise JimengError(5006, "模型兜底链全部 VIP 受限")
     for attempt in range(2):
-        res = _run_wait(node_id, proj)
+        res = _run_wait(node_id, proj, t, durationSec=dur)
         state = res.get("state") or res.get("status")
         if state in ("success", "succeeded", "SUCCEEDED"):
             return res["resourceId"], res, dur
-        if res.get("errorCode") == 20115 and attempt == 0:   # 规则②：版权门泛化重试
+        if res.get("errorCode") == 20115 and attempt == 0 and not os.getenv("HUANMU_SINGLE_ATTEMPT"):   # 规则②：版权门泛化重试
             prompt = sanitize(prompt)
             _cli(["node", "edit", channel.lower(), "--node-id", node_id, "--project-id", proj,
                   "--mode", mode, "--prompt", prompt, *ref_args])
@@ -199,28 +228,40 @@ class JimengProvider(MockProvider):
     real = True
 
     def render(self, d: Path, t: dict) -> dict:
+        state = t.get("_state", {})
+        if state.get("phase"):
+            proj = state["jimengProjectId"]
+            res = _resume(state)
+            dur = state.get("durationSec")
+            voice_id, voice_name = state.get("voiceId"), state.get("voiceName")
+        elif self.channel == "AUDIO":
+            res, voice_id, voice_name, proj = self._audio(d, t)
+        elif self.channel in ("IMAGE", "VIDEO"):
+            _, res, dur = _generate(self.channel, t, _prompt(t))
+            proj = canvas_id()
+        else:
+            raise NotImplementedError(self.channel)
+        res_id = res["resourceId"]
+        if "_checkpoint" in t:
+            t["_checkpoint"](phase="READY", jimengResourceId=res_id, jimengProjectId=proj)
         if self.channel == "AUDIO":
-            return self._audio(d, t)
-        if self.channel not in ("IMAGE", "VIDEO"):
-            raise NotImplementedError(f"jimeng {self.channel} 通道待接（EDIT 走 /media/edit 整片任务）")
-        prompt = _prompt(t)
-        res_id, res, dur = _generate(self.channel, t, prompt)
+            return self._download_audio(d, t, res, voice_id, voice_name, proj)
         if self.channel == "IMAGE":
             base = f"shot{t['shotNo']}" + (f"-{t['cand']}" if t.get("cand") is not None else "") + ".png"
-            _cli(["resource", "download", res_id, "--project-id", canvas_id(),
+            _cli(["resource", "download", res_id, "--project-id", proj,
                   "--output", str(d / base)])
             return {"file": base, "faceKey": t.get("faceKey"),
-                    "jimengResourceId": res_id, "jimengCredits": _credits(res, res_id, canvas_id())}
+                    "jimengResourceId": res_id, "jimengCredits": _credits(res, res_id, proj)}
         base = f"shot{t['shotNo']}.mp4"
-        _cli(["resource", "download", res_id, "--project-id", canvas_id(),
+        _cli(["resource", "download", res_id, "--project-id", proj,
               "--output", str(d / base)])
         ffmpeg(["-sseof", "-0.2", "-i", base, "-update", "1", "-frames:v", "1",
                 f"last{t['shotNo']}.png"], d)
         return {"file": base, "lastFrame": f"last{t['shotNo']}.png",
-                "jimengResourceId": res_id, "jimengCredits": _credits(res, res_id, canvas_id()),
+                "jimengResourceId": res_id, "jimengCredits": _credits(res, res_id, proj),
                 "durationSec": dur}
 
-    def _audio(self, d: Path, t: dict) -> dict:
+    def _audio(self, d: Path, t: dict) -> tuple:
         """TTS：台词 → node create audio --mode tts → 下载转 16k mono wav（mock 同口径）。"""
         line = ((t.get("dialogue") or {}).get("line") or "").strip()
         if not line:
@@ -233,12 +274,13 @@ class JimengProvider(MockProvider):
         q = _cli(["node", "quote", "--node-id", node_id, "--project-id", proj])
         if _quote_item_error(q) == 5006:
             raise JimengError(5006, "TTS 音色 VIP 受限（HUANMU_JIMENG_VOICE 换非会员音色）")
+        check_quote("AUDIO", q)
         for attempt in range(2):
-            res = _run_wait(node_id, proj)
+            res = _run_wait(node_id, proj, t, voiceId=voice_id, voiceName=voice_name)
             state = res.get("state") or res.get("status")
             if state in ("success", "succeeded", "SUCCEEDED"):
                 break
-            if res.get("errorCode") == 20115 and attempt == 0:
+            if res.get("errorCode") == 20115 and attempt == 0 and not os.getenv("HUANMU_SINGLE_ATTEMPT"):
                 line = sanitize(line)
                 _cli(["node", "edit", "audio", "--node-id", node_id, "--project-id", proj,
                       "--mode", "tts", "--voice-id", voice_id, "--prompt", line])
@@ -246,6 +288,9 @@ class JimengProvider(MockProvider):
             raise JimengError(res.get("errorCode"), res.get("message") or f"TTS 终态 {state}", res)
         else:
             raise JimengError(20115, "TTS 版权校验重试后仍失败")
+        return res, voice_id, voice_name, proj
+
+    def _download_audio(self, d, t, res, voice_id, voice_name, proj):
         src = d / f"shot{t['shotNo']}.dl"
         _cli(["resource", "download", res["resourceId"], "--project-id", proj, "--output", str(src)])
         base = f"shot{t['shotNo']}.wav"

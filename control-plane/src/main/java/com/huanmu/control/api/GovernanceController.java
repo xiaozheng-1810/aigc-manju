@@ -169,7 +169,7 @@ public class GovernanceController {
     @GetMapping("/runs/status-summary")
     public Map<String, Object> runsByStatus() {
         return ApiResponse.ok(jdbc.queryForList(
-            "SELECT stage, status, COUNT(*) AS count FROM wf_run WHERE is_deleted=0 GROUP BY stage, status ORDER BY stage, status"));
+            "SELECT stage, status, COUNT(*) AS count FROM wf_run WHERE is_deleted=0" + AccessGuard.scope("project_id") + " GROUP BY stage, status ORDER BY stage, status"));
     }
 
     @GetMapping("/runs/recent")
@@ -177,7 +177,7 @@ public class GovernanceController {
         int lim = (limit == null || limit <= 0) ? 20 : Math.min(limit, 200);
         return ApiResponse.ok(jdbc.queryForList(
             "SELECT run_no AS runNo, project_id AS projectId, stage, status, budget_credit AS budgetCredit, " +
-            "spent_credit AS spentCredit, create_time AS createTime FROM wf_run WHERE is_deleted=0 ORDER BY id DESC LIMIT ?", lim));
+            "spent_credit AS spentCredit, create_time AS createTime FROM wf_run WHERE is_deleted=0" + AccessGuard.scope("project_id") + " ORDER BY id DESC LIMIT ?", lim));
     }
 
     // ---------- 项目 ----------
@@ -801,6 +801,6 @@ public class GovernanceController {
     @GetMapping("/flow/stages")
     public Map<String, Object> flowStages() {
         return ApiResponse.ok(jdbc.queryForList(
-            "SELECT stage, COUNT(*) AS runs, COALESCE(SUM(spent_credit),0) AS spent FROM wf_run WHERE is_deleted=0 GROUP BY stage ORDER BY stage"));
+            "SELECT stage, COUNT(*) AS runs, COALESCE(SUM(spent_credit),0) AS spent FROM wf_run WHERE is_deleted=0" + AccessGuard.scope("project_id") + " GROUP BY stage ORDER BY stage"));
     }
 }

@@ -58,6 +58,7 @@ public class AuthFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
         throws ServletException, IOException {
+        response.setHeader("Cache-Control", "private, no-store");
         String key = request.getHeader("X-API-Key");
         if (key == null || key.isBlank()) {
             String auth = request.getHeader("Authorization");
@@ -67,6 +68,19 @@ public class AuthFilter extends OncePerRequestFilter {
             }
         }
         if (key == null || key.isBlank()) {
+            var session = request.getSession(false);
+            if (session != null && session.getAttribute(ATTR_USER) instanceof Long uid
+                    && !"POST /api/session".equals(request.getMethod() + " " + request.getRequestURI())
+                    && jdbc.queryForList("SELECT id FROM app_user WHERE id=? AND is_deleted=0", Long.class, uid).size() == 1) {
+                if (!java.util.Set.of("GET", "HEAD").contains(request.getMethod())
+                        && !"studio".equals(request.getHeader("X-Huanmu-Client"))) {
+                    deny(response, 403, "缺少工作台请求标识");
+                    return;
+                }
+                request.setAttribute(ATTR_USER, uid);
+                chain.doFilter(request, response);
+                return;
+            }
             deny(response, 401, "缺少 API Key（X-API-Key 或 Authorization: Bearer）");
             return;
         }

@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * P2 行级访问控制（默认关闭）：认证开启时，按 project.owner_id 校验当前用户对项目的访问权。
- * owner_id 为空视为公共模板项目（任何人可读，与一期种子项目一致）。
+ * 无主项目默认隔离，1001 仅允许读取种子项目简介。
  * 认证未开启（currentUserId == null）→ 全部放行，保持一期行为不变。
  */
 @Component
@@ -25,6 +25,18 @@ public class AccessGuard {
         return request == null ? null : AuthFilter.currentUserId(request);
     }
 
+    /** 仅拼接服务端固定列名以及由认证过滤器从数据库取得的 Long。 */
+    static String scope(String column) {
+        var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        Long uid = attrs instanceof org.springframework.web.context.request.ServletRequestAttributes a
+            ? userId(a.getRequest()) : null;
+        if (uid == null) {
+            if (AuthFilter.enabled()) throw new AccessDeniedException("缺少用户身份");
+            return "";
+        }
+        return " AND " + column + " IN (SELECT id FROM project WHERE is_deleted=0 AND owner_id=" + uid + ")";
+    }
+
     /** 校验当前用户对项目的访问权；不存在 400，越权 403。 */
     public void requireProject(long projectId, HttpServletRequest request) {
         Long uid = userId(request);
@@ -33,7 +45,8 @@ public class AccessGuard {
             "SELECT owner_id FROM project WHERE id=? AND is_deleted=0", Long.class, projectId);
         if (owners.isEmpty()) throw new IllegalArgumentException("项目不存在: " + projectId);
         Long owner = owners.get(0);
-        if (owner != null && !owner.equals(uid)) {
+        if (owner == null && projectId == 1001 && "GET".equals(request.getMethod())) return;
+        if (!uid.equals(owner)) {
             throw new AccessDeniedException("无权访问该项目（归属其他用户）: " + projectId);
         }
     }
@@ -43,11 +56,11 @@ public class AccessGuard {
         Long uid = userId(request);
         if (uid == null) return;
         List<Long> owners = jdbc.queryForList(
-            "SELECT p.owner_id FROM wf_run w JOIN project p ON p.id=w.project_id WHERE w.run_no=? AND w.is_deleted=0",
+            "SELECT p.owner_id FROM wf_run w JOIN project p ON p.id=w.project_id WHERE w.run_no=? AND w.is_deleted=0 AND p.is_deleted=0",
             Long.class, runNo);
         if (owners.isEmpty()) throw new IllegalArgumentException("运行不存在: " + runNo);
         Long owner = owners.get(0);
-        if (owner != null && !owner.equals(uid)) {
+        if (!uid.equals(owner)) {
             throw new AccessDeniedException("无权访问该运行（归属其他用户）: " + runNo);
         }
     }
@@ -58,10 +71,10 @@ public class AccessGuard {
         if (uid == null) return;
         List<Long> owners = jdbc.queryForList(
             "SELECT p.owner_id FROM storyboard s JOIN wf_run w ON w.id=s.run_id JOIN project p ON p.id=w.project_id " +
-            "WHERE s.id=? AND s.is_deleted=0", Long.class, storyboardId);
+            "WHERE p.is_deleted=0 AND s.id=? AND s.is_deleted=0", Long.class, storyboardId);
         if (owners.isEmpty()) throw new IllegalArgumentException("分镜不存在: " + storyboardId);
         Long owner = owners.get(0);
-        if (owner != null && !owner.equals(uid)) {
+        if (!uid.equals(owner)) {
             throw new AccessDeniedException("无权访问该分镜（归属其他用户）: " + storyboardId);
         }
     }
@@ -72,10 +85,10 @@ public class AccessGuard {
         if (uid == null) return;
         List<Long> owners = jdbc.queryForList(
             "SELECT p.owner_id FROM shot_spec ss JOIN storyboard s ON s.id=ss.storyboard_id " +
-            "JOIN wf_run w ON w.id=s.run_id JOIN project p ON p.id=w.project_id WHERE ss.id=?", Long.class, shotId);
+            "JOIN wf_run w ON w.id=s.run_id JOIN project p ON p.id=w.project_id WHERE p.is_deleted=0 AND ss.id=?", Long.class, shotId);
         if (owners.isEmpty()) throw new IllegalArgumentException("镜头不存在: " + shotId);
         Long owner = owners.get(0);
-        if (owner != null && !owner.equals(uid)) {
+        if (!uid.equals(owner)) {
             throw new AccessDeniedException("无权访问该镜头（归属其他用户）: " + shotId);
         }
     }
@@ -85,10 +98,10 @@ public class AccessGuard {
         Long uid = userId(request);
         if (uid == null) return;
         List<Long> owners = jdbc.queryForList(
-            "SELECT p.owner_id FROM asset_anchor a JOIN project p ON p.id=a.project_id WHERE a.id=? AND a.is_deleted=0", Long.class, anchorId);
+            "SELECT p.owner_id FROM asset_anchor a JOIN project p ON p.id=a.project_id WHERE p.is_deleted=0 AND a.id=? AND a.is_deleted=0", Long.class, anchorId);
         if (owners.isEmpty()) throw new IllegalArgumentException("锚点不存在: " + anchorId);
         Long owner = owners.get(0);
-        if (owner != null && !owner.equals(uid)) {
+        if (!uid.equals(owner)) {
             throw new AccessDeniedException("无权访问该锚点（归属其他用户）: " + anchorId);
         }
     }

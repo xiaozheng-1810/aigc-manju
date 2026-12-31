@@ -7,7 +7,7 @@
 ## 架构
 
 ```
-studio-web (原型 16 页, :5173/file)
+studio-web (React 工作台，开发端口 :5173，部署由 nginx 提供静态资源)
       │ REST
 control-plane (Java 17 + Spring Boot 4.1.3, :8080)
   7 态事件状态机 · 四阶段 DAG(17 节点/8 人工门) · 幂等键派生 · 预算令牌
@@ -55,7 +55,9 @@ $env:JAVA_HOME='D:\dev\sdk\jdk17'
 cd ..\media-gateway; uv sync; uv run uvicorn media_gateway.app:app --port 8001                  # 6) 起媒体网关 :8001（R2 成片需要）
 ```
 
-浏览器打开 `prototype/幻暮工作台原型.html` → 「运行时间线」页：自动探测控制面，**LIVE** 后可选阶段创建运行、看真实事件流、对人工门放行/打回；断连自动回退 MOCK。
+正式工作台在 `studio-web/`。运行 `npm ci` 后执行 `npm run dev`，访问 http://127.0.0.1:5173/ 。部署见 [部署说明](deploy/README.md)，隔离测试和验收状态见 [执行清单](docs/remaining-work.md)。真实冒烟脚本默认只预检。
+
+历史原型可在浏览器打开 `prototype/幻暮工作台原型.html` → 「运行时间线」页：自动探测控制面，**LIVE** 后可选阶段创建运行、看真实事件流、对人工门放行/打回；断连自动回退 MOCK。
 
 在线原型（与本地逐字同步，发布哈希校验一致；在线环境连不到本机后端时自动回退 MOCK）：https://wcnac7h0chg2.doubao.link/app/app_17khp91c60a
 

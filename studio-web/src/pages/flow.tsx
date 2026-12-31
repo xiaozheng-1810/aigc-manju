@@ -69,7 +69,7 @@ export function MarketPage() { return <StagePage stage="MARKET" title="市场分
 export function StoryPage() { return <StagePage stage="STORY" title="故事开发" />; }
 
 export function BoardPage() {
-  const { run, view } = useLatestRun('BOARD');
+  const { run } = useLatestRun('BOARD');
   const sbs = useQuery({
     queryKey: ['storyboards', run?.runNo],
     queryFn: () => api.storyboards(run!.runNo),
@@ -80,12 +80,10 @@ export function BoardPage() {
   const props = useQuery({ queryKey: ['props', sb?.id], queryFn: () => api.props(sb.id), enabled: !!sb });
   return (
     <>
-      <Card title="分镜工作台">
-        {!run && <p className="text-xs text-slate-500">暂无 BOARD 运行。</p>}
-        {run && <p className="mb-2 text-xs text-slate-400">{run.runNo} · {view.data?.status}</p>}
+      <StagePage stage="BOARD" title="分镜工作台" />
+      <Card title="分镜版本">
         <Table head={['分镜ID', '集', '目标秒', '镜数', '修订', '状态']}
           rows={(sbs.data ?? []).map((s: any) => [s.id, s.episodeNo, s.targetSec, s.shotCount, s.revisionNo, s.status])} />
-        {run && <div className="mt-3"><GateButtons runNo={run.runNo} steps={view.data?.steps ?? []} /></div>}
       </Card>
       <Card title="判据违规（fail-closed）">
         <State q={vio} />

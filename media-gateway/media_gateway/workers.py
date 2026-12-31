@@ -8,6 +8,7 @@ worker 数 = 2×concurrency，Semaphore 封顶 concurrency（测试断言 max_co
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from .common import ledger, run_dir, save_ledger
 from .providers import MockProvider, choose_best, promote_candidate
@@ -19,7 +20,7 @@ class WorkerPool:
         self.queues = {p.name: asyncio.Queue() for p in providers.values()}
         self.sems = {p.name: asyncio.Semaphore(p.concurrency) for p in providers.values()}
         self.lock = asyncio.Lock()
-        self.queued: set[str] = set()
+        self.queued: set[tuple[str, str]] = set()
         self.concurrent = {p.name: 0 for p in providers.values()}
         self.max_concurrent = {p.name: 0 for p in providers.values()}
         self._workers: list[asyncio.Task] = []
@@ -39,9 +40,9 @@ class WorkerPool:
         await asyncio.gather(*self._workers, return_exceptions=True)
         self._workers.clear()
 
-    def enqueue(self, rec: dict, force: bool = False) -> bool:
-        key = rec["key"]
-        if not force and (key in self.queued or rec.get("status") == "SUCCEEDED"):
+    def enqueue(self, rec: dict) -> bool:
+        key = (rec["runNo"], rec["key"])
+        if key in self.queued or rec.get("status") not in ("PENDING", "RUNNING"):
             return False
         p = self.providers.get(rec["channel"])
         if p is None:
@@ -56,9 +57,9 @@ class WorkerPool:
         book = ledger(d)
         n = 0
         for key, rec in book.items():
-            if rec.get("status") in ("PENDING", "RUNNING") and key not in self.queued:
+            if rec.get("status") in ("PENDING", "RUNNING"):
                 rec["key"] = key
-                if self.enqueue(rec, force=True):
+                if self.enqueue(rec):
                     n += 1
         return n
 
@@ -70,38 +71,77 @@ class WorkerPool:
             if rec is None:
                 q.task_done()
                 break
-            async with self.sems[p.name]:
-                self.concurrent[p.name] += 1
-                self.max_concurrent[p.name] = max(self.max_concurrent[p.name], self.concurrent[p.name])
-                try:
-                    extra = await loop.run_in_executor(None, p.render, run_dir(rec["runNo"]), rec["params"])
-                    status = "SUCCEEDED"
-                except NotImplementedError as e:
-                    extra, status = {"error": str(e)}, "FAILED"
-                except Exception as e:  # noqa: BLE001 - 渲染失败落账本，不炸池
-                    extra, status = {"error": str(e)[-300:]}, "FAILED"
-                self.concurrent[p.name] -= 1
-            async with self.lock:
-                d = run_dir(rec["runNo"])
-                book = ledger(d)
-                cur = book.get(rec["key"], rec)
-                cur.update(extra)
-                cur["status"] = status
-                if status == "SUCCEEDED":
-                    jc = cur.get("jimengCredits")          # 真供应商以即梦侧快照为准，mock 回退估价
-                    cur["actualCredit"] = jc if jc is not None else cur.get("estCredit", 0)
-                else:
-                    cur["actualCredit"] = 0
-                book[rec["key"]] = cur
+            try:
+                await self._process(p, rec, loop)
+            except Exception:
+                logging.exception("媒体任务异常 %s", rec["key"])
+            finally:
+                self.queued.discard((rec["runNo"], rec["key"]))
+                q.task_done()
+
+    async def _checkpoint(self, d, key, changes):
+        async with self.lock:
+            book = ledger(d)
+            book[key].update(changes)
+            save_ledger(d, book)
+
+    async def _process(self, p, rec, loop):
+        d = run_dir(rec["runNo"])
+        async with self.lock:
+            book = ledger(d)
+            rec = book[rec["key"]]
+            if rec["status"] not in ("PENDING", "RUNNING"):
+                return
+            if (rec.get("provider", p.name) != p.name or
+                    (p.name.startswith("jimeng") and not rec.get("provider"))):
+                rec.update(status="REVIEW_REQUIRED", error="供应商未知或已切换，禁止重投")
                 save_ledger(d, book)
-                self.queued.discard(rec["key"])
-                # best-of-2：两笔都成功才取优晋升（记账两笔，R5-4）
-                if rec["params"].get("cand") is not None and status == "SUCCEEDED":
-                    gk = rec.get("groupKeys") or []
-                    if gk and all(book.get(k, {}).get("status") == "SUCCEEDED" for k in gk):
-                        win = choose_best(rec["runNo"], rec["shotNo"], [book[k]["file"] for k in gk])
-                        promote_candidate(d, rec["shotNo"], win)
-                        for i, k in enumerate(gk):
-                            book[k]["chosen"] = i == win
-                        save_ledger(d, book)
-            q.task_done()
+                return
+            rec["status"] = "RUNNING"
+            save_ledger(d, book)
+        async with self.sems[p.name]:
+            self.concurrent[p.name] += 1
+            self.max_concurrent[p.name] = max(self.max_concurrent[p.name], self.concurrent[p.name])
+            try:
+                params = dict(rec["params"])
+                if p.real:
+                    params["_state"] = rec.copy()
+                    params["_checkpoint"] = lambda **changes: asyncio.run_coroutine_threadsafe(
+                        self._checkpoint(d, rec["key"], changes), loop).result()
+                extra = await loop.run_in_executor(None, p.render, d, params)
+                status = "SUCCEEDED"
+            except NotImplementedError as e:
+                extra, status = {"error": str(e)}, "FAILED"
+            except Exception as e:  # noqa: BLE001 - 渲染失败落账本，不炸池
+                extra, status = {"error": str(e)[-300:]}, "FAILED"
+            self.concurrent[p.name] -= 1
+        async with self.lock:
+            d = run_dir(rec["runNo"])
+            book = ledger(d)
+            cur = book.get(rec["key"], rec)
+            if status == "FAILED" and cur.get("phase") in ("SUBMITTING", "SUBMITTED", "READY"):
+                status = "REVIEW_REQUIRED"
+            cur.update(extra)
+            cur["status"] = status
+            if status == "SUCCEEDED":
+                jc = cur.get("jimengCredits")          # 真供应商以即梦侧快照为准，mock 回退估价
+                if p.real and (type(jc) is not int or jc < 0):
+                    status = cur["status"] = "REVIEW_REQUIRED"
+                    cur["actualCredit"] = None
+                    cur["error"] = "平台金额未知，保留预占"
+                else:
+                    cur["actualCredit"] = jc if p.real else cur.get("estCredit", 0)
+                    cur["creditSource"] = "platform" if p.real else "mock"
+            else:
+                cur["actualCredit"] = None if status == "REVIEW_REQUIRED" else 0
+            book[rec["key"]] = cur
+            save_ledger(d, book)
+            # best-of-2：两笔都成功才取优晋升（记账两笔，R5-4）
+            if rec["params"].get("cand") is not None and status == "SUCCEEDED":
+                gk = rec.get("groupKeys") or []
+                if gk and all(book.get(k, {}).get("status") == "SUCCEEDED" for k in gk):
+                    win = choose_best(rec["runNo"], rec["shotNo"], [book[k]["file"] for k in gk])
+                    promote_candidate(d, rec["shotNo"], win)
+                    for i, k in enumerate(gk):
+                        book[k]["chosen"] = i == win
+                    save_ledger(d, book)

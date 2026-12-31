@@ -37,3 +37,4 @@ logs/
 *.log
 tmp/
 pytest-of-*/
+deploy/certs/

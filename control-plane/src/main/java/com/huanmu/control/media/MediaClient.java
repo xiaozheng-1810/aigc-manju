@@ -23,14 +23,17 @@ public class MediaClient {
         this.base = props.media().gatewayUrl();
     }
 
+    public JsonNode health() { return post("/health", null); }
+
     public JsonNode post(String path, Object body) {
         try {
             String json = mapper.writeValueAsString(body);
-            HttpRequest req = HttpRequest.newBuilder(URI.create(base + path))
+            var builder = HttpRequest.newBuilder(URI.create(base + path))
                 .timeout(Duration.ofSeconds(180))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json, java.nio.charset.StandardCharsets.UTF_8))
-                .build();
+                ;
+            HttpRequest req = (body == null ? builder.GET() :
+                builder.POST(HttpRequest.BodyPublishers.ofString(json, java.nio.charset.StandardCharsets.UTF_8))).build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() / 100 != 2) {
                 throw new IllegalStateException("media-gateway " + path + " HTTP " + resp.statusCode() + ": " + resp.body());

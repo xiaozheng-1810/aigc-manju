@@ -1,5 +1,8 @@
 # 幻暮（aigc-manju）工作状态交接
 
+> **本地后续更新**　基于 b94649d 的实现与验证以[执行清单](docs/remaining-work.md)为准。下文为历史记录。付费脚本已改为默认只读预检。Docker TLS 及真实付费仍待验证，未发布 r8。
+
+
 > 更新：2026-12-31（VLM real 实测 + HANDOFF 记录修正）。**换模型 / 上下文压缩后先读本文件再动手**。当前 HEAD=`81b6002` + 本次文档提交（已推送 origin/main）。
 > 本文件是状态快照，不是设计文档；设计口径见 README.md 与 docs/development.md。
 ## 0. 恢复三步

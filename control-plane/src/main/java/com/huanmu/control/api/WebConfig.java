@@ -29,6 +29,7 @@ public class WebConfig implements WebMvcConfigurer {
     /** 本机联调：原型跑在 5173 / file://，开发期放开跨域。 */
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        if (AuthFilter.enabled()) return;
         registry.addMapping("/api/**").allowedOriginPatterns("*")
             .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS").allowedHeaders("*");
     }

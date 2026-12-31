@@ -7,3 +7,9 @@ data/models
 data/manju.db
 data/manju.db-wal
 data/manju.db-shm
+deploy/certs/
+studio-web/dist/
+**/.env*
+**/.npmrc
+tmp/
+.workbuddy/

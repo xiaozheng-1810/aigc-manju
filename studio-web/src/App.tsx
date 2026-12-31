@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { api } from './api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ProjectsPage, MarketPage, StoryPage, BoardPage } from './pages/flow';
 import { AssetsPage, AssetDetailPage, SamplePage, FilmPage, CostPage, TimelinePage } from './pages/media';
 import { FlowPage, BudgetPage, RulesPage, KnowledgePage, EvalPage, ReconPage, AuditPage } from './pages/gov';
@@ -45,6 +46,42 @@ function SunMoon({ dark }: { dark: boolean }) {
 }
 
 export default function App() {
+  const qc = useQueryClient();
+  const [locked, setLocked] = useState(false);
+  const [error, setError] = useState('');
+  const session = useQuery({ queryKey: ['session'], queryFn: api.session, retry: false, enabled: !locked });
+  useEffect(() => {
+    const reset = () => { setLocked(true); qc.clear(); };
+    window.addEventListener('session-expired', reset);
+    return () => window.removeEventListener('session-expired', reset);
+  }, [qc]);
+  if (locked || session.isError) return (
+    <main className="grid min-h-screen place-items-center">
+      <form className="card grid w-full max-w-sm gap-4 p-7" onSubmit={async (e) => {
+        e.preventDefault();
+        const key = String(new FormData(e.currentTarget).get('key') || '').trim();
+        try {
+          await api.login(key);
+          qc.clear();
+          setError('');
+          setLocked(false);
+          await session.refetch();
+        } catch { setError('登录失败，请检查密钥和服务连接。'); }
+      }}>
+        <div className="brand"><Mark /><b>幻暮</b><span>登录工作台</span></div>
+        <label className="grid gap-2">API 密钥
+          <input className="rounded border p-2" type="password" name="key" required autoComplete="off" />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button className="btn primary" type="submit">进入工作台</button>
+      </form>
+    </main>
+  );
+  if (!session.data) return <main className="p-6">正在连接工作台…</main>;
+  return <Studio authenticated={session.data.authenticated} />;
+}
+
+function Studio({ authenticated }: { authenticated: boolean }) {
   const [theme, setTheme] = useState(() => localStorage.getItem('hm-theme') || 'light');
   const [density, setDensity] = useState(() => localStorage.getItem('hm-density') || 'compact');
   useEffect(() => {
@@ -57,7 +94,7 @@ export default function App() {
   }, [density]);
   const health = useQuery({
     queryKey: ['gw-health'],
-    queryFn: () => fetch('/gw/health').then((r) => r.json()),
+    queryFn: api.gwHealth,
     refetchInterval: 15000,
   });
   const live = health.data?.ok === true;
@@ -85,8 +122,12 @@ export default function App() {
         <header className="topbar">
           <span className="mono dim" style={{ fontSize: 12 }}>studio-web · 17 路由</span>
           <span className="sp" />
+          {authenticated && <button className="iconbtn" onClick={async () => {
+            await api.logout();
+            window.dispatchEvent(new Event('session-expired'));
+          }}>退出登录</button>}
           <span className={`chip ${live ? 'ok' : 'plain'}`}>{live ? 'LIVE' : 'OFFLINE'}</span>
-          <span className="chip plain">{live && health.data?.mode === 'mock' ? 'mock · 不烧积分' : 'real'}</span>
+          <span className="chip plain">{!live ? '状态未知' : health.data?.mode === 'mock' ? 'mock · 不烧积分' : 'real'}</span>
           <div className="seg">
             <button className={density === 'compact' ? 'on' : ''} onClick={() => setDensity('compact')}>紧凑</button>
             <button className={density === 'comfortable' ? 'on' : ''} onClick={() => setDensity('comfortable')}>舒适</button>
