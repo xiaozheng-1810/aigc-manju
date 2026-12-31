@@ -358,3 +358,12 @@ CREATE TABLE IF NOT EXISTS assembly_log (
   create_time TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_al_task ON assembly_log(task_id);
+-- P2 多用户权限（可选认证，默认关闭）：API Key → 用户；project.owner_id 归属见迁移
+CREATE TABLE IF NOT EXISTS app_user (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  username    TEXT    NOT NULL UNIQUE,
+  api_key     TEXT    NOT NULL UNIQUE,
+  role        TEXT    NOT NULL DEFAULT 'USER' CHECK (role IN ('ADMIN','USER')),
+  is_deleted  INTEGER NOT NULL DEFAULT 0,
+  create_time TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

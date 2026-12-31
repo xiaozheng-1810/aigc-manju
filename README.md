@@ -44,7 +44,7 @@ pwsh -File scripts/start-frontend.ps1 -Open   # 同上并自动开浏览器
 
 ```powershell
 pwsh -File scripts/env-check.ps1          # 1) 环境自检（8 项全 PASS）
-python scripts/init-db.py                 # 2) 建库：25 张表 + 138 判据 + 28 规则块 + 20 套 108 条评测（含 HOLDOUT）+ 种子（幂等，旧库自动迁移）
+python scripts/init-db.py                 # 2) 建库：26 张表 + 138 判据 + 28 规则块 + 20 套 108 条评测（含 HOLDOUT）+ 种子（幂等，旧库自动迁移）
 pwsh -File scripts/fetch-models.ps1       # 3) YuNet/SFace 人脸模型（R4 视觉度量需要；挂代理下载，落 data/models/）
 cd agent-runtime; uv sync; cd ..          # 4) Python 依赖（清华源可选 $env:UV_DEFAULT_INDEX）
 
@@ -112,7 +112,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/compose-acceptance.overrid
 
 - `docs/usage.md` —— 使用说明：从零启动 / 完整演示 / 治理王牌 / 测试矩阵 / 排障
 - `docs/requirements.md` —— 功能需求 / 用户故事 / 验收标准 / 王牌用例
-- `docs/development.md` —— 接口文档 / 25 张表字典 / 技术选型 / 术语表 / 常用命令
+- `docs/development.md` —— 接口文档 / 26 张表字典 / 技术选型 / 术语表 / 常用命令
 - `contracts/artifact-ref.md` —— ref:// 协议 + canonical JSON + 幂等键口径
 - `docs/superpowers/specs/` —— 设计文档 v2、后端轮次清单、前端计划
 - `design-system/` —— 设计令牌 + 幻暮品牌标（A3 叠影）

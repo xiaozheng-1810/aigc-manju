@@ -209,9 +209,9 @@ runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。ME
 | 7 | POST `/api/storyboards/compile` | R2 | 已落地见 4.1（R3）；shotRange 完整求解器口径一致 | — |
 | 8 | POST `/api/storyboards/{id}/revise` | R3 | 已落地见 4.1 | — |
 | 9 | GET `/api/storyboards/{id}/violations?scope=SHOT` | R3 | 已落地见 4.1 | — |
-| 10 | POST `/api/assets/characters` | R4 | 已落地见 4.1（specText 文本规格；结构化 spec 字段二期） | — |
-| 11 | POST `/api/shots/{shotId}/identity-check` | R4 | 已落地见 4.1（主体口径；sampleFps 抽帧二期） | — |
-| 12 | GET `/api/storyboards/{id}/props` | R4 | 已落地见 4.1（propAnchor 过滤二期） | — |
+| 10 | POST `/api/assets/characters` | R4 + P11 | 已落地见 4.1；P11：`spec` 可传结构化对象（落 `spec_text`，读回时 `GET /api/assets?projectId=` 附带结构化 `spec` 字段） | — |
+| 11 | POST `/api/shots/{shotId}/identity-check` | R4 + P10/P11 | 已落地见 4.1；P10：body 可传 `{multiFace:true}` 度量全部 chars（逐脸关联）；P11：网关 `/media/identity` 支持 `sampleFps` 抽帧逐帧度量；另见 P8/P9 `POST /api/shots/{shotId}/quality-check` | — |
+| 12 | GET `/api/storyboards/{id}/props` | R4 + P11 | 已落地见 4.1；P11：`?propAnchor=@PRP_xxx` 按道具锚过滤 | — |
 | 13 | POST `/api/runs/{runNo}/media/estimate` | R5 | `{storyboardId, bestOf2Shots?:[1,8]}` | `{estCredit, budgetLeft, breakdown:{image:{count,provider},video:{count,provider}}}` |
 | 14 | POST `/api/runs/{runNo}/media/submit` | R5 | `{mode: SAMPLE\|FULL, shotNos?}` | `{reserved, tasks:[{shotNo,channel,submitId,status}]}` |
 | 15 | GET `/api/runs/{runNo}/reconcile` | R5 | — | `{estTotal, actualTotal, diffDetail}`（R2 最小版已落地，见 4.1 #6b；R5 补 best-of-2 差额明细） |
@@ -220,7 +220,47 @@ runNo 格式 `RyyyyMMdd-NNNN`。createRun 同步驱动到第一个人工门。ME
 | 18 | POST `/api/skills/assemble/preview` | R6 | `{taskType, budgetChars?, extraBlocks?[]}` | `{included:[{block,chars,source}], trimmed:[{block,reason}], totalChars, promptFp}` |
 | 19 | GET `/api/skills/blocks/{blockCode}` | R6 | — | `{blockCode, level, domain, meta:{source,license,appliesTo,invalidWhen}, boundTaskTypes}` |
 
-## 5. 数据库（25 张表）
+### 4.3 P2/P5/P7/P8/P9/P10/P11/P12 新增接口（与 4.1/4.2 并存）
+
+**质量门 / 多人帧 / 抽帧（P8/P9/P10/P11）**
+
+| 方法 路径 | 请求 | 响应 |
+|---|---|---|
+| POST `/api/shots/{shotId}/quality-check` | `{}` | `{shotId, quality:{shotNo, passed, ocr:{detected[],matched[],unexpected[],pass,status,fileFound}, asr:{ok,text,language,duration,reason}, dialogue:{pass,status,similarity,threshold}}}`（只读；文件缺失/转写不出=UNVERIFIED 不假通过） |
+| POST `/api/runs/{runNo}/shots/{shotNo}/quality-check` | `{}` | 同上（按 runNo+shotNo 定位最新 BOARD 分镜） |
+| POST `/api/runs/{runNo}/shots/{shotNo}/identity-check` | `{multiFace?:true}` | `{shotId, measure:{shotNo, results[], threshold, multiFace}, red, multiFace}`（/sample 按钮调用） |
+| POST `/media/identity`（网关） | `{runNo, shotNo, anchors[], refs?, sampleFps?, multiFace?}` | 默认主体度量；`multiFace:true` → 逐脸关联（结果含 faceCount/bestFaceIndex/extraFaces）；`sampleFps>0` → 抽帧逐帧，任一帧 FAIL 即 FAIL |
+| POST `/media/quality`（网关） | `{runNo, shotNo, expected?, dialogueLine?}` | 同 quality-check 的 quality 字段 |
+
+**平台账本对账（P12）**
+
+| 方法 路径 | 请求 | 响应 |
+|---|---|---|
+| POST `/media/reconcile/platform`（网关） | `{runNo}` | `{runNo, rows:[{key,channel,resourceId,localActual,platform,mismatch,skipped?}], mismatches[], totalLocal, totalPlatform, diff, ok}`（mock 任务 skipped；平台查不到=null→mismatch，fail-closed） |
+| GET `/media/account`（网关） | — | `{availableCredits: int\|null}` |
+
+**认证与行级权限（P2，默认关闭；`HUANMU_AUTH_ENABLED=true` 开启）**
+
+- 请求头 `X-API-Key` 或 `Authorization: Bearer <key>`（app_user 表）；首启 `HUANMU_BOOTSTRAP_KEY` 建 admin。
+- 无/错 key → 401；越权/非 ADMIN → 403。`project.owner_id` 为空视为公共模板项目。
+- 管理员门：`POST /api/evals/runs`、`POST /api/users`（认证关闭时自动跳过）。
+- 公网部署形态：`deploy/nginx-tls.conf` + `deploy/compose-tls.override.yml` + `deploy/README.md`（80→443、TLS、HSTS、/api 限流、后端只绑 127.0.0.1）。
+
+**治理 / 只读 REST（P7，`GovernanceController`，均 `GET`）**
+
+| 资源 | 端点 |
+|---|---|
+| 运行 | `/api/runs/recent` `/api/runs/status-summary` `/api/runs/{runNo}/steps` `/steps/{stepKey}` `/events` `/artifacts` `/artifacts/{artifactId}` `/budget` `/gates` `/tasks` `/checks` `/summary` `/spend` `/reconcile/history` `/media/ledger` `/media/estimate` `/media/reconcile` `/media/quality` `/media/progress` |
+| 事件/产物 | `/api/events` `/api/events/summary` `/api/events/{eventId}` `/api/audit/summary` `/api/audit/events` |
+| 项目 | `/api/projects/{projectId}` `/runs` `/assets` `/storyboards` `/storyboards/latest` `/budget` `/stats` |
+| 分镜/镜头/判据 | `/api/storyboards/{id}` `/shots` `/shots/{shotNo}` `/judge-results` `/judge/blocking` `/summary`；`/api/shots/{shotId}` `/identity-checks` `/gen-tasks` `/props`；`/api/shot-specs` `/api/judge-results` `/api/judge/rules/{ruleId}` `/api/judge/scopes` `/api/judge/failed` `/api/judge/summary` |
+| 资产 | `/api/assets/anchors/{anchorId}` `/refs` `/refs/{view}` `/checks` `/props` `/usage`；`/api/assets/refs/{refId}` `/api/assets/search` `/api/assets/types` `/api/assets/anchor-count` `/api/props/ledger` |
+| 价格/预算/媒体 | `/api/prices` `/api/prices/{id}` `/api/prices/current` `/api/prices/summary`；`/api/budget/tokens/{tokenId}` `/api/budget/summary` `/api/budget/braked`；`/api/media/tasks` `/api/media/tasks/{id}` `/api/media/channels` `/api/media/providers` `/api/media/tasks/stats` `/api/media/tasks/failed` |
+| 评测 | `/api/evals/suites/{suiteId}` `/cases` `/summary`；`/api/evals/runs` `/api/evals/runs/{id}` `/results` `/failed` `/summary`；`/api/evals/cases` `/api/evals/cases/{caseId}` `/api/evals/stats` `/api/evals/latest` |
+| 规则块/装配 | `/api/skills/bindings` `/api/skills/bindings/{taskType}` `/api/skills/task-types` `/api/skills/blocks/{code}/file` `/api/skills/assembly-logs` `/api/skills/assembly-logs/{taskId}` `/api/skills/assembly-logs/latest` `/api/skills/stats` `/api/skills/domains` `/api/skills/levels` `/api/skills/block-count` |
+| 用户/流程 | `/api/users` `/api/users/{userId}` `POST /api/users`（admin）`/api/flow/stages` |
+
+## 5. 数据库（26 张表：25 + P2 app_user）
 
 DDL 唯一事实源：`data/schema.sqlite.sql`（SQLite 方言；语义与规格 MySQL 规范一一对应）。初始化：`python scripts/init-db.py`（schema → 登记规则块算指纹 → seed）。
 
