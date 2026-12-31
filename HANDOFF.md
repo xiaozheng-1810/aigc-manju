@@ -18,7 +18,7 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 - 本地 `D:\dev\ideaWork\aigc-manju`；远端 https://github.com/xiaozheng-1810/aigc-manju ，main=`8188e86`，工作树干净、无未推 commit。
 - 近期链：`e82ea02`(启动脚本) → `f78aee7`(设计系统移植) → `8188e86`(折叠分页+真实样片+脚本增强+36 断言)。
 - tags r0–r6 在；**r8 未打**（等付费复跑，见 §6.1）。
-- 推送只走 `pwsh -File scripts/git-push.ps1`：探测 7897，exit 2 = clash 内核没开，**不代起**，提示用户自开后复跑。
+- 推送只走 `pwsh -File scripts/git-push.ps1`：先探 7897（Clash Verge），不通自动回退系统代理端口（2026-12-31 用户新梯子在 **7892**，实测 GitHub 200）；都不通 exit 2，**不代起**，提示用户自开后复跑。
 
 ## 3. 环境路径（本机 Windows，pwsh 7，Bash 禁用）
 
