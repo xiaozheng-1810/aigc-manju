@@ -42,7 +42,7 @@
 | # | 任务 | 改动点 | 验收 |
 |---|---|---|---|
 | P1 | Docker Compose 单机部署 ✅ | nginx 静态+反代、control-plane/media-gateway 三容器、agent 子进程池、DB 本地卷+产物 bind | compose up 后冒烟 5 断言 ALL PASS ✅ |
-| P2 | 公网部署 + 多用户权限 | 认证/项目隔离/行级权限 | 多用户并发运行账本不串 |
+| P2 | 公网部署 + 多用户权限 ◐ | 认证/项目隔离：**可选 API Key 认证（AuthFilter，默认关闭；HUANMU_AUTH_ENABLED=true 开启）** + `app_user` 表 + `project.owner_id` 归属隔离（列/建运行校验） | 认证开关+归属隔离测试绿 ✅；公网部署/行级权限仍待做 |
 | P3 | MCP server 实装 ✅ | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 ✅ mcp-smoke |
 | P4 | 判据 36→138 | SHOT/ASSET/SCRIPT/EPISODE 四族补全 | 每条带事故来源+改法，参数化测试绿 |
 | P5 | 规则块 8→28 + 绑定扩 ✅ | 新增 20 块（分镜 10/剧本 6/资产 4）+ 绑定 31 条（seed.sql + init-db 旧库迁移） | 装配不超预算/置首尾断言绿，379 测试 + live-check 36 绿 ✅ |
