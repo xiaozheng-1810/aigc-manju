@@ -37,8 +37,9 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 - 设计系统移植 `f78aee7`：logo mark、灰阶 token 亮暗双主题、密度切换、LIVE/mock 徽章、状态栏，与原型逐字同源；localStorage 持久化防闪烁。
 - `8188e86`：全面板可折叠 + 表格 20 行/页分页；`/sample`、`/film`「真实样片」折叠区（R8REAL-152628 图/片/音 + R8AUD-154257/154521 配音，经网关 `/media/query`、`/media/file` live 只读读取，默认折叠）；启动脚本 `-Open`、双代理自检、样片账本探测；live-check 31→36 断言。
 - Docker WSL 磁盘搬离 C：junction `C:\Users\21306\AppData\Local\Docker\wsl\disk` → `D:\dev\sdk\docker-deskbook\disk`（docker_data.vhdx 7.41GB，字节校验过，可逆：删 junction + robocopy 回搬）。
-- 2026-12-31 本轮（除手机 P13 预留外，继续消化二期）：**MEDIA 发起按钮已进 `/sample`**（选项目→发起 MEDIA 运行，默认 mock）；**P5** 规则块 8→28 + 绑定 31（seed + init-db 旧库迁移）；**P8/P9** 网关 `quality.py`（RapidOCR 画面文字 + faster-whisper 语音校对，ffmpeg 解码绕 av 兼容坑）+ `POST /media/quality` + `POST /api/shots/{shotId}/quality-check`（只读，产物缺失=UNVERIFIED 不假通过）；**P11** 结构化 spec + `propAnchor` 过滤 + `sampleFps` 抽帧逐帧度量。提交 `2486594`/`a8b7007`/`a5583f4`/`ccfc386`/`a408587`。
-- 测试基线：Java 25 / Python 379（含 20 个新规则块参数化）/ 网关 36（含 quality 5 + sampleFps 2；并发不超扣用例**仅 mock**）/ studio-live-check 36 / npm build 绿。
+- 2026-12-31 本轮（除手机 P13 预留外，继续消化二期）：**MEDIA 发起按钮已进 `/sample`**（选项目→发起 MEDIA 运行，默认 mock）；**P5** 规则块 8→28 + 绑定 31（seed + init-db 旧库迁移）；**P8/P9** 网关 `quality.py`（RapidOCR 画面文字 + faster-whisper 语音校对，ffmpeg 解码绕 av 兼容坑）+ `POST /media/quality` + `POST /api/shots/{shotId}/quality-check`（只读，产物缺失=UNVERIFIED 不假通过）；**P10** 多人帧逐脸关联 `check_multi_face` + `/media/identity` multiFace + 低分复核 `vlm_review`（`HUANMU_VLM=real`+key 走真视觉模型，否则 mock）；**P11** 结构化 spec + `propAnchor` 过滤 + `sampleFps` 抽帧逐帧度量；**P2** 可选多用户权限（`AuthFilter` 默认关闭，`HUANMU_AUTH_ENABLED=true` 开启 API Key 认证；`app_user` 表 + `project.owner_id` 迁移；项目/运行归属隔离）；**P7** `GovernanceController` 补 60 个治理/只读 REST 端点（控制面映射 129 个 + 网关 9）。提交 `2486594`/`a8b7007`/`a5583f4`/`ccfc386`/`a408587`/`8f4fde6`/`e08504b`/`8638554`。
+- 测试基线：Java 29 / Python 379（含 20 个新规则块参数化）/ 网关 39（含 quality 5 + sampleFps 2 + multi_face 3；并发不超扣用例**仅 mock**）/ studio-live-check 36 / npm build 绿。
+- **仍需用户/外部条件**：任务 #26 付费全链路 + r8 tag（余额 0 等充值）；Docker Desktop 容器列表验证（用户禁 kill/重启，等其自行启动）；`HUANMU_VLM=real`/`HUANMU_AUTH_ENABLED=true` 真开关未在本机实测（缺 key）。**仍完全没做**：公网部署、行级权限、真计费生产化（P12）；P13 手机 APP 预留。
 - 真片证据：`data/runs/R8REAL-152628/media/{shot1.png,shot1.mp4,shot1.wav,tasks.json}`、`R8AUD-*/media/shot1.wav`。
 
 ## 6. 未完成 / 挂起
