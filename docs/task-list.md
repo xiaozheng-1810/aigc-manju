@@ -42,7 +42,7 @@
 | # | 任务 | 改动点 | 验收 |
 |---|---|---|---|
 | P1 | Docker Compose 单机部署 ✅ | nginx 静态+反代、control-plane/media-gateway 三容器、agent 子进程池、DB 本地卷+产物 bind | compose up 后冒烟 5 断言 ALL PASS ✅ |
-| P2 | 公网部署 + 多用户权限 ◐ | 认证/项目隔离：**可选 API Key 认证（AuthFilter，默认关闭；HUANMU_AUTH_ENABLED=true 开启）** + `app_user` 表 + `project.owner_id` 归属隔离；**行级访问控制已补齐**：`AccessGuard`（项目/运行/分镜/镜头/锚点/管理员）+ `RowAccessInterceptor` 覆盖 `/api/**` 资源编号路径（认证关闭时全放行） | 认证开启态实测：无 key/错 key=401、admin 正常、跨用户项目 400 ✅；AccessGuardTest 5 + AuthFilterTest 4 绿；**仍待做：公网部署（TLS/反代/限流）** |
+| P2 | 公网部署 + 多用户权限 ◐（本机认证/越权/管理员门实测通过；容器 443 实跑待 Docker） | 认证/项目隔离：**可选 API Key 认证（AuthFilter，默认关闭；HUANMU_AUTH_ENABLED=true 开启）** + `app_user` 表 + `project.owner_id` 归属隔离；**行级访问控制**：`AccessGuard`（项目/运行/分镜/镜头/锚点/管理员）+ `RowAccessInterceptor` 覆盖 `/api/**` 资源编号路径；**公网部署配置**：`deploy/nginx-tls.conf`（80→443、TLS1.2/1.3、HSTS 安全头、/api 限流 10r/s 突发 20、透传 X-API-Key）+ `deploy/compose-tls.override.yml`（后端只绑 127.0.0.1）+ `deploy/README.md` | auth-on 本机实测：无 key/错 key=401、越权=403、非 ADMIN 建用户/评测=403、admin 正常 ✅；AccessGuardTest 5 + AuthFilterTest 4 绿；nginx/compose 静态校验通过；**容器内 443 实跑待 Docker Desktop** |
 | P3 | MCP server 实装 ✅ | run/gate/estimate/eval 能力暴露为 MCP tools | 外部 Agent 经 MCP 完成一次生产 ✅ mcp-smoke |
 | P4 | 判据 36→138 | SHOT/ASSET/SCRIPT/EPISODE 四族补全 | 每条带事故来源+改法，参数化测试绿 |
 | P5 | 规则块 8→28 + 绑定扩 ✅ | 新增 20 块（分镜 10/剧本 6/资产 4）+ 绑定 31 条（seed.sql + init-db 旧库迁移） | 装配不超预算/置首尾断言绿，379 测试 + live-check 36 绿 ✅ |
