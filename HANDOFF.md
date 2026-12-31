@@ -1,0 +1,77 @@
+# 幻暮（aigc-manju）工作状态交接
+
+> 更新：2026-12-31。**换模型 / 上下文压缩后先读本文件再动手**；会话任务清单用 TaskList 查（#26 pending，其余 completed）。
+> 本文件是状态快照，不是设计文档；设计口径见 README.md 与 docs/development.md。
+
+## 0. 恢复三步
+
+1. 读本文件 + `docs/development.md` §6（坑位实录）+ README 快速开始。
+2. 探端口 8080 / 8001 / 5173；DOWN 就 `pwsh -File scripts/start-backend.ps1` → `pwsh -File scripts/start-frontend.ps1`（加 `-Open` 自动开浏览器）。默认 mock，不烧积分。
+3. 回归基线：`node scripts/studio-live-check.mjs`（36 断言）+ `cd studio-web; npm run build`。付费链路先查余额再动（见 §6.1）。
+
+## 1. 项目一句话
+
+AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人工门 / 预算，Python agent-runtime + media-gateway 管内容与渲染；4 阶段 17 节点 8 人工门、138 判据 fail-closed、20 套 108 评测含 HOLDOUT 门、mock/real 双供应商。求职面试复现项目，用户=小正。
+
+## 2. 仓库与版本
+
+- 本地 `D:\dev\ideaWork\aigc-manju`；远端 https://github.com/xiaozheng-1810/aigc-manju ，main=`8188e86`，工作树干净、无未推 commit。
+- 近期链：`e82ea02`(启动脚本) → `f78aee7`(设计系统移植) → `8188e86`(折叠分页+真实样片+脚本增强+36 断言)。
+- tags r0–r6 在；**r8 未打**（等付费复跑，见 §6.1）。
+- 推送只走 `pwsh -File scripts/git-push.ps1`：探测 7897，exit 2 = clash 内核没开，**不代起**，提示用户自开后复跑。
+
+## 3. 环境路径（本机 Windows，pwsh 7，Bash 禁用）
+
+- JDK17 `D:\dev\sdk\jdk17`；mvn `D:\dev\sdk\apache-maven-3.9.4\bin\mvn.cmd`（`-s scripts\maven-settings.xml`）
+- python `D:\dev\sdk\python-3.14.6\python.exe`；uv `%USERPROFILE%\.local\bin\uv.exe`
+- ffmpeg/ffprobe `D:\dev\software\FFmpeg\`；git `C:\Program Files\Git\cmd\git.exe`
+- 服务日志：`%TEMP%\cp-live.log` / `gw-mock.log` / `studio-dev.log`
+
+## 4. 服务状态（2026-12-31 实测）
+
+三端口全 DOWN（机器久未运行，属正常）。起后：控制面 :8080（就绪探针 `/api/flow/templates`，**`/api/health` 是 404**）、网关 :8001 mock、vite :5173（`/api`→8080、`/gw`→8001）。
+
+## 5. 已完成（不要重做）
+
+- R0–R6 全阶段 + 二期（138 判据 / 20 套评测 / Docker compose 文件）；T1/T2 即梦三通道适配器与价表校准；T3 真实文本全链路；T5 在线原型发布；T6 studio-web 17 路由真 API。
+- 12-10 付费窗口收尾：真冒烟三通道 SUCCEEDED（图 3 + 视频真扣 10 + 音 2 积分）、AUDIO 收尾 2×1，余额 40→0；四处修复在 `b80f4d7`（估价按提交秒 5s 下限 / actual 取 jimengCredits / wait 缺 creditsAmount 补查 / 并发用例 mock 保险丝）。
+- 设计系统移植 `f78aee7`：logo mark、灰阶 token 亮暗双主题、密度切换、LIVE/mock 徽章、状态栏，与原型逐字同源；localStorage 持久化防闪烁。
+- `8188e86`：全面板可折叠 + 表格 20 行/页分页；`/sample`、`/film`「真实样片」折叠区（R8REAL-152628 图/片/音 + R8AUD-154257/154521 配音，经网关 `/media/query`、`/media/file` live 只读读取，默认折叠）；启动脚本 `-Open`、双代理自检、样片账本探测；live-check 31→36 断言。
+- Docker WSL 磁盘搬离 C：junction `C:\Users\21306\AppData\Local\Docker\wsl\disk` → `D:\dev\sdk\docker-deskbook\disk`（docker_data.vhdx 7.41GB，字节校验过，可逆：删 junction + robocopy 回搬）。
+- 测试基线：Java 24 / Python 359 / 网关 29（并发不超扣用例**仅 mock**）/ studio-live-check 36 / npm build 绿。
+- 真片证据：`data/runs/R8REAL-152628/media/{shot1.png,shot1.mp4,shot1.wav,tasks.json}`、`R8AUD-*/media/shot1.wav`。
+
+## 6. 未完成 / 挂起
+
+1. **任务 #26 付费施工（唯一硬挂起）**：充值 ≥17 积分后跑 `scripts/e2e-real-smoke.ps1` 全脚本 ALL PASS + 真实锚点脸 `real_shenqingwu.jpg` + identity 观察 + 打 tag r8。即梦 userId 3016662912079131、非 VIP、**余额 0**（40 积分窗口 12-10 已过期）。价表实测：图 3/张（Lite 2K）、视频 per_sec 2（pro_fast 5s 720p=10；mini 非 VIP 撞 5006 回退 pro_fast）、音 1/句；TTS 全链路 >90s，轮询窗 ≥300s；wait 回执缺 creditsAmount 需 `resource get` 只读补查。余量贪心脚本 `scripts/real-spend-rest.ps1`（AUDIO 真通道）。
+2. **MEDIA 发起按钮没进 UI**（12-21 向用户提议、未获答复）：`/sample` 目前只看账本+过门；MEDIA run 靠命令 `Invoke-RestMethod http://127.0.0.1:8080/api/runs -Method Post -ContentType 'application/json' -Body '{"projectId":1001,"stage":"MEDIA"}'`。用户点头后在 /sample 加「发起 MEDIA 运行」按钮即纯点击全流程。
+3. **Docker Desktop 搬迁后未起验证容器列表**：用户禁 kill/重启 Desktop；WSL docker-desktop Stopped 属正常，等用户自己起 Desktop 后再验。
+4. 原型若再改动需与 studio-web 同步设计系统（T5 发布流程见 html skill；原型源 `prototype/幻暮工作台原型.html`）。
+
+## 7. 纪律（违反=事故）
+
+- clash 内核归用户自管：不代起/代杀/占用 verge-mihomo 或 7897；推送只在脚本探测通过后走代理。
+- Docker Desktop 禁 kill/重启；WSL 磁盘 junction 不拆。
+- 并发不超扣用例只能在 mock 跑（real 会真扣积分，曾泄漏 25）；`test_concurrent_reserve` 已有模式保险丝，别删。
+- creditsAmount 是预扣快照 ≠ 净花费；报真扣以 jimengCredits / resource get 为准。
+- 任何付费动作先用户明确批准 + 查余额；日常默认 mock。
+- 美学高标准：用户排斥廉价感；前端改动必须对齐原型 token，不得回退硬编码色板。
+
+## 8. 坑位速查
+
+- MEDIA 页选 run **不能取最新**：崩溃演练 run 有账本无 EDIT/无对账；挑 EDIT SUCCEEDED 的，recon 另挑差 0 的（`useMediaRun` 已实现）。
+- 估价按**提交秒数**（jimeng-video 5s 下限），不是请求 4s。
+- real 开关是 IMAGE/VIDEO/**AUDIO** 三个 env，漏一个该通道留 mock。
+- 没外网的以太网口抢默认路由 → 即梦直连超时（绑 WLAN curl 200 定位）；改 InterfaceMetric 需管理员，曾被拒。
+- 内置浏览器：/projects 页 AX 巨大（686 runs）会截断 → 截断 AX 下 getByRole 语义查询报错；改坐标点击或 DOM `evaluate`（**字符串源**，非函数）；screenshot 要路径须 `emit:false` 后 write；临时 tab 验完关。
+- GitHub 直连 reset；推送只走 git-push.ps1（clash 代理）。
+- R8REAL-152628 账本是**修复前快照**：视频 est=actual=8，即梦真扣 10；对外口径须注明（前端卡片已注）。
+
+## 9. 关键文件索引
+
+- 脚本：`scripts/{start-backend,start-frontend,git-push,e2e-real-smoke,real-spend-rest}.ps1`、`scripts/studio-live-check.mjs`
+- 前端：`studio-web/src/{index.css,App.tsx,main.tsx,ui.tsx,api.js}`、`src/pages/{flow,media,gov}.tsx`（折叠/分页在 ui.tsx；真实样片在 media.tsx `RealSamples`）
+- 网关：`media-gateway/media_gateway/{common,workers,jimeng,app}.py`（`/media/file` 路径锁死 run media 目录）
+- 控制面：`control-plane/src/main/java/com/huanmu/control/{engine/WorkflowEngine,dag/DagTemplates,media/MediaService}.java`
+- 数据：`data/manju.db`（138 判据/9 价行）；`data/runs/R8REAL-152628/media/tasks.json`（真账本）
+- 文档：`docs/development.md` §6 坑位实录；`prototype/幻暮工作台原型.html`（token/Mark 源）
