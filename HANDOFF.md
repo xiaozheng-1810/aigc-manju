@@ -47,11 +47,20 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 
 ## 6. 未完成 / 挂起
 
-1. **任务 #26 付费施工（唯一硬挂起）**：充值 ≥17 积分后跑 `scripts/e2e-real-smoke.ps1` 全脚本 ALL PASS + 真实锚点脸 `real_shenqingwu.jpg` + identity 观察 + 打 tag r8。即梦 userId 3016662912079131、非 VIP、**余额 0**（40 积分窗口 12-10 已过期）。价表实测：图 3/张（Lite 2K）、视频 per_sec 2（pro_fast 5s 720p=10；mini 非 VIP 撞 5006 回退 pro_fast）、音 1/句；TTS 全链路 >90s，轮询窗 ≥300s；wait 回执缺 creditsAmount 需 `resource get` 只读补查。余量贪心脚本 `scripts/real-spend-rest.ps1`（AUDIO 真通道）。
-2. ~~MEDIA 发起按钮没进 UI~~ → ✅ 已完成（`2486594`）：`/sample` 卡片头部加「项目选择 + 发起 MEDIA 运行」按钮（`api.createRun({projectId, stage:'MEDIA'})`，默认 mock 不烧积分）。
-3. **Docker Desktop 搬迁后未起验证容器列表**：用户禁 kill/重启 Desktop；WSL docker-desktop Stopped 属正常，等用户自己起 Desktop 后再验。
-   - 二期已完成（2026-12-31）：P5 规则块 8→28 / P8 whisper 语音校对 / P9 RapidOCR 画面文字 / P11 结构化 spec+propAnchor 过滤+sampleFps；仍待在 UI 暴露质量门与 P11 端点（后端已通）。**剩余完全没做**：P2 多用户权限、P7 API 19→124、P10 真 VLM 多人帧、P12 真计费生产化；P13 手机 APP 按用户决定预留到最后。
-4. 原型若再改动需与 studio-web 同步设计系统（T5 发布流程见 html skill；原型源 `prototype/幻暮工作台原型.html`）。
+> 截至 2026-12-31 goal round 4，可自主推进的开发项已全部完成（P2/P5/P7/P8/P9/P10/P11 + P12 自动对账 + MEDIA 按钮 + /sample 质检入口 + 接口文档/schema）。以下为**仍未完成**的清单。
+
+1. **任务 #26 付费施工（硬挂起，卡用户）**：充值 ≥17 积分后跑 `scripts/e2e-real-smoke.ps1` 全脚本 ALL PASS + 真实锚点脸 `real_shenqingwu.jpg` + identity 观察 + 打 tag **r8**（未打）。即梦 userId 3016662912079131、非 VIP、**余额 0**（40 积分窗口 12-10 已过期）。价表实测：图 3/张（Lite 2K）、视频 per_sec 2（pro_fast 5s 720p=10；mini 非 VIP 撞 5006 回退 pro_fast）、音 1/句；TTS 全链路 >90s，轮询窗 ≥300s；wait 回执缺 creditsAmount 需 `resource get` 只读补查。余量贪心脚本 `scripts/real-spend-rest.ps1`（AUDIO 真通道）。
+   - 本机 `dreamina-canvas` CLI 不在 PATH（只找到 `%APPDATA%\dreamina-canvas` 配置目录），余额也无法只读复核；需用户充值并明确批准后再跑，且确认 CLI 可用方式。
+2. **Docker Desktop 容器验证（卡用户）**：`docker` pipe 不通、Desktop 未起；用户禁 kill/重启 Desktop，等用户自行启动后验证 `docker ps`/compose 三容器列表。
+3. **P2 公网部署容器内实跑（卡 Docker）**：`deploy/nginx-tls.conf` + `deploy/compose-tls.override.yml` 已落并静态校验，但**未在容器里实跑 443、401/403、跨用户 403**；本机也无 nginx 可 `nginx -t`。本机 auth-on 实测（401/403/管理员门）已通过。
+4. **P12 真实计费 `real run reconcile diff=0`（卡充值/授权）**：`platform_reconcile.py` + `POST /media/reconcile/platform` + `GET /media/account` 已落（fake 测试 6 条绿）；真实账本 `R8REAL-152628` 在 CLI 缺失时按 fail-closed 返回 `ok=false`（预期）。需即梦 VIP/官方 key 后跑真链路凑齐 `diff=0`。
+5. **`HUANMU_VLM=real` 真视觉模型未实测（缺 key）**：`vision.vlm_review` 真实调用路径已写好（失败保守判 MISMATCH），mock 回退确定；缺 `DEEPSEEK_API_KEY` 未跑真调用。
+6. **P13 手机 APP（预留）**：用户 2026-12-31 明确“先预留，其他任务完成后再做”。
+7. **原型若再改动需与 studio-web 同步设计系统**（持续项；T5 发布流程，原型源 `prototype/幻暮工作台原型.html`）。
+
+已在本轮解决、不再挂起：MEDIA 发起按钮（`2486594`）、P2 可选认证/行级访问/403/管理员门/公网部署配置（`e08504b`/`7f0082d`/`a099673`）、P5/P7/P8/P9/P10/P11、P12 自动对账（`f7d4feb`）、`/sample` 质检与多人帧入口（`6c67756`）、接口文档 4.3 与 `app_user` 入 schema（`95143bc`）。
+
+> 备注：`data/manju.db` 有 5 个名为「R5 容器冒烟」的项目（id 1141–1145，各 11 runs），非本会话创建（疑其他会话跑 R5 冒烟）；未改动，是否清理待用户决定。
 
 ## 7. 纪律（违反=事故）
 
