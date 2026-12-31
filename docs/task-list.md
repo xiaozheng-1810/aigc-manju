@@ -50,7 +50,7 @@
 | P7 | API 19→124 ✅ | GovernanceController 补治理/只读 REST（运行步骤/事件/产物/预算/门/任务/清算历史、项目统计、分镜镜头判据、资产参考图/道具账本、价格/预算/媒体、评测/规则块装配/绑定、审计/用户）；控制面映射 **131** 个（+网关 9） | 60 个新端点对活服务冒烟全 code=0；契约测试绿 ✅ |
 | P8 | faster-whisper 语音校对 ✅ | `media_gateway/quality.py`：ffmpeg 解码 + whisper 转写，`POST /media/quality` + `POST /api/shots/{shotId}/quality-check`（只读） | 音频缺失=UNVERIFIED 不假通过，5 网关测试绿 ✅ |
 | P9 | RapidOCR 画面文字检查 ✅ | `quality.py`：RapidOCR 检出可疑文字（允许字幕/角标白名单），随质量门端点返回 | 字幕放行/可疑文字拦截测试绿 ✅ |
-| P10 | VLM 多人帧逐脸关联 ✅ | `vision.check_multi_face`（帧内全脸→各锚点最佳余弦 + extraFaces）+ `/media/identity` multiFace；低分复核 `vlm_review`：`HUANMU_VLM=real`+key 走真视觉模型，否则 mock 确定性；`identity-check` 可传 multiFace | 合成双人帧各锚点匹配到自己的脸且 bestFaceIndex 不同、换脸 FAIL、无脸 UNVERIFIED；网关 39 测试绿 ✅ |
+| P10 | VLM 多人帧逐脸关联 ✅ | `vision.check_multi_face`（帧内全脸→各锚点最佳余弦 + extraFaces）+ `/media/identity` multiFace；低分复核 `vlm_review`：`HUANMU_VLM=real`+key 走真视觉模型（2026-12-31 真调用实测通过：同图 SAME_LOW_CONF / 跨人 MISMATCH），否则 mock 确定性；`identity-check` 可传 multiFace | 合成双人帧各锚点匹配到自己的脸且 bestFaceIndex 不同、换脸 FAIL、无脸 UNVERIFIED；网关 39 测试绿 ✅ |
 | P11 | 资产结构化 spec / propAnchor 过滤 / sampleFps 抽帧 ✅ | `spec` 对象落 spec_text 且读回结构化；`/props?propAnchor=` 过滤；`/media/identity` sampleFps 抽帧逐帧度量 | Java 25 / 网关 39 / agent 379 全绿 ✅ |
 | P12 | 真实计费生产化 ◐ | **自动对账已落**：`platform_reconcile.py` 本地账本↔即梦平台账本逐资源（`resource get` 只读）比对，CLI 缺失/查不到→platform=null 判 mismatch（fail-closed，不假通过），mock 任务 skipped；网关 `POST /media/reconcile/platform` + `GET /media/account`。**仍缺**：即梦 VIP/官方 key 才能真跑 `real run reconcile diff=0` | fake 测试 6 条 + 真实账本 R8REAL-152628 实测 ok=false（CLI 不在 PATH 时按预期不通过）；**real run diff=0 待充值/授权后复跑** |
 | P13 | 手机 APP | 预留，其他任务完成后再做（2026-12-31 用户确认） | — |

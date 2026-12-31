@@ -1,6 +1,6 @@
 # 幻暮（aigc-manju）工作状态交接
 
-> 更新：2026-12-31（goal round 4 收尾）。**换模型 / 上下文压缩后先读本文件再动手**。当前 HEAD=`d6d3a1d`，已推送 origin/main。
+> 更新：2026-12-31（VLM real 实测 + HANDOFF 记录修正）。**换模型 / 上下文压缩后先读本文件再动手**。当前 HEAD=`81b6002` + 本次文档提交（已推送 origin/main）。
 > 本文件是状态快照，不是设计文档；设计口径见 README.md 与 docs/development.md。
 ## 0. 恢复三步
 
@@ -28,7 +28,7 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 
 ## 4. 服务状态（2026-12-31 实测）
 
-- 控制面 :8080 **LISTEN**（认证默认关闭 auth-off，就绪探针 `/api/flow/templates`，**`/api/health` 是 404**）；网关 :8001 **LISTEN**（mock）；vite :5173 **DOWN**（需先起前端）。启动命令见 §0 第 2 条。
+- 控制面 :8080 **LISTEN**（认证默认关闭 auth-off，就绪探针 `/api/flow/templates`，**`/api/health` 是 404**）；网关 :8001 **LISTEN**（mock）；vite :5173 **LISTEN**（2026-12-31 本轮已起 `npm run dev`，live-check 36 断言 ALL PASS）。启动命令见 §0 第 2 条。
 - Docker Desktop：**未运行**（`docker ps` 报 `npipe:////./pipe/dockerDesktopLinuxEngine` 找不到，`com.docker.service` Stopped）；`dreamina-canvas` CLI 不在 PATH；代理 7892 可通、7897 不通。
 
 ## 5. 已完成（不要重做）
@@ -42,26 +42,26 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 - 2026-12-31 本轮追加（goal round）：**P2 行级访问控制补齐**——`AccessGuard`（项目/运行/分镜/镜头/锚点/管理员角色）+ `RunController`/`AssetController`/`ShotController`/`StoryboardController` 接入 + `RowAccessInterceptor` 统一拦截 `/api` 下带资源编号路径；认证开启态实测：无 key/错 key=401、admin 访问正常、跨用户项目被拒（400）；实测后已清掉测试用户/项目、控制面恢复默认认证关闭模式。**`/sample` 接上 P8/P9/P10**：加「质检镜N」「多人帧身份度量」按钮 + 运行级便捷端点 `POST /api/runs/{runNo}/shots/{shotNo}/quality-check`、`.../identity-check`（body `{multiFace:true}`）；`tsc --noEmit` + `npm run build` 绿，live-check 36 绿，端点实测可用。提交 `7f0082d`/`6c67756`，已推送 origin/main（`625c274..6c67756`）。
 - 2026-12-31 goal round 2：**P2 公网部署配置落地**——越权改 403（`AccessDeniedException` + `WebConfig.Errors.forbidden`）+ 管理员角色门（`/api/evals/runs` 写、`/api/users` 建；认证关闭时自动跳过）；新增 `deploy/nginx-tls.conf`（80→443、TLS1.2/1.3、HSTS 等安全头、/api 限流 10r/s 突发 20、透传 `X-API-Key`/`Authorization`）、`deploy/compose-tls.override.yml`（控制面/网关只绑 `127.0.0.1`）、`deploy/README.md`（证书生成/启动/认证/验证步骤）。auth-on 本机实测：无 key/错 key=401、越权=403、USER 建用户/跑评测=403、admin 正常；随后清空测试用户/项目并恢复 auth-off。提交 `a099673`。**注意**：本机无 nginx/Docker，TLS 配置只做了静态校验（大括号/指令/YAML 可解析），容器内 443 实跑待 Docker Desktop。
 - 2026-12-31 goal round 3：**P12 自动对账已落**——新增 `media_gateway/platform_reconcile.py`（本地账本↔即梦平台账本逐资源 `resource get` 只读比对；CLI 缺失/查不到→platform=null 判 mismatch fail-closed；mock 任务 skipped）+ 网关 `POST /media/reconcile/platform`（body `{runNo}`）、`GET /media/account`；真实账本 R8REAL-152628 实测 `ok=false`（本机 dreamina-canvas 不在 PATH，平台值 null）不假通过。提交 `f7d4feb`/`5390508`。**P12 仍缺 real run diff=0**：需充值/授权后跑真链路。
+- 2026-12-31 追加（不付费收尾）：**`HUANMU_VLM=real` 真视觉模型实测通过**——本机 env 有 `DEEPSEEK_API_KEY`，直接调 `vision._vlm_real`：同图 `chr_shenqingwu.jpg`→`SAME`、跨人 `shot1.png` vs `chr_shenqingwu.jpg`→`DIFFERENT`；`vlm_review` real 路径：同图→`('SAME_LOW_CONF', True)`、跨人→`('MISMATCH', False)`；mock 回退不变（cos≥0.25 同人低置信，否则 MISMATCH）。前端 :5173 已起，`node scripts/studio-live-check.mjs` 36 断言 ALL PASS。
 - 测试基线：**Java 34**（含 AccessGuardTest 5）/ Python 379（含 20 个新规则块参数化）/ 网关 **45**（含 quality 5 + sampleFps 2 + multi_face 3 + platform_reconcile 6；并发不超扣用例**仅 mock**）/ studio-live-check 36 / npm build 绿。
-- **仍需用户/外部条件**：任务 #26 付费全链路 + r8 tag（余额 0 等充值；`dreamina-canvas` CLI 本机不在 PATH、余额无法只读复核）；Docker Desktop 容器列表验证 + TLS 容器内 443 实跑（用户禁 kill/重启，等其自行启动）；`HUANMU_VLM=real` 真视觉模型未实测（缺 key，`vlm_review` 已写好且 mock 回退确定）；`HUANMU_AUTH_ENABLED=true` 已实测通过。**仍完全没做**：P12 的 real run diff=0（依赖充值/授权）；P13 手机 APP 预留。
+- **仍需用户/外部条件**：任务 #26 付费全链路 + r8 tag（余额 0 等充值；`dreamina-canvas` CLI 本机不在 PATH、余额无法只读复核）；Docker Desktop 容器列表验证 + TLS 容器内 443 实跑（用户禁 kill/重启，等其自行启动）；`HUANMU_AUTH_ENABLED=true` 已实测通过；`HUANMU_VLM=real` 已实测通过。**仍完全没做**：P12 的 real run diff=0（依赖充值/授权）；P13 手机 APP 预留。
 - 真片证据：`data/runs/R8REAL-152628/media/{shot1.png,shot1.mp4,shot1.wav,tasks.json}`、`R8AUD-*/media/shot1.wav`。
 
 ## 6. 未完成 / 挂起
 
-> 截至 2026-12-31 goal round 4，可自主推进的开发项已全部完成（P2/P5/P7/P8/P9/P10/P11 + P12 自动对账 + MEDIA 按钮 + /sample 质检入口 + 接口文档/schema）。以下为**仍未完成**的清单。
+> 截至 2026-12-31（VLM real 实测后），可自主推进且不卡外部条件的开发项已全部完成（P2/P5/P7/P8/P9/P10/P11 + P12 自动对账 + MEDIA 按钮 + /sample 质检入口 + 接口文档/schema + VLM real 实测）。以下为**仍未完成**的清单。
 
 1. **任务 #26 付费施工（硬挂起，卡用户）**：充值 ≥17 积分后跑 `scripts/e2e-real-smoke.ps1` 全脚本 ALL PASS + 真实锚点脸 `real_shenqingwu.jpg` + identity 观察 + 打 tag **r8**（未打）。即梦 userId 3016662912079131、非 VIP、**余额 0**（40 积分窗口 12-10 已过期）。价表实测：图 3/张（Lite 2K）、视频 per_sec 2（pro_fast 5s 720p=10；mini 非 VIP 撞 5006 回退 pro_fast）、音 1/句；TTS 全链路 >90s，轮询窗 ≥300s；wait 回执缺 creditsAmount 需 `resource get` 只读补查。余量贪心脚本 `scripts/real-spend-rest.ps1`（AUDIO 真通道）。
    - 本机 `dreamina-canvas` CLI 不在 PATH（只找到 `%APPDATA%\dreamina-canvas` 配置目录），余额也无法只读复核；需用户充值并明确批准后再跑，且确认 CLI 可用方式。
 2. **Docker Desktop 容器验证（卡用户）**：`docker` pipe 不通、Desktop 未起；用户禁 kill/重启 Desktop，等用户自行启动后验证 `docker ps`/compose 三容器列表。
 3. **P2 公网部署容器内实跑（卡 Docker）**：`deploy/nginx-tls.conf` + `deploy/compose-tls.override.yml` 已落并静态校验，但**未在容器里实跑 443、401/403、跨用户 403**；本机也无 nginx 可 `nginx -t`。本机 auth-on 实测（401/403/管理员门）已通过。
 4. **P12 真实计费 `real run reconcile diff=0`（卡充值/授权）**：`platform_reconcile.py` + `POST /media/reconcile/platform` + `GET /media/account` 已落（fake 测试 6 条绿）；真实账本 `R8REAL-152628` 在 CLI 缺失时按 fail-closed 返回 `ok=false`（预期）。需即梦 VIP/官方 key 后跑真链路凑齐 `diff=0`。
-5. **`HUANMU_VLM=real` 真视觉模型未实测（缺 key）**：`vision.vlm_review` 真实调用路径已写好（失败保守判 MISMATCH），mock 回退确定；缺 `DEEPSEEK_API_KEY` 未跑真调用。
-6. **P13 手机 APP（预留）**：用户 2026-12-31 明确“先预留，其他任务完成后再做”。
-7. **原型若再改动需与 studio-web 同步设计系统**（持续项；T5 发布流程，原型源 `prototype/幻暮工作台原型.html`）。
+5. **P13 手机 APP（预留）**：用户 2026-12-31 明确“先预留，其他任务完成后再做”；目前非付费、非卡 Docker 的项已清零，可随时启动（需先出方案确认）。
+6. **原型若再改动需与 studio-web 同步设计系统**（持续项；T5 发布流程，原型源 `prototype/幻暮工作台原型.html`）。
 
-已在本轮解决、不再挂起：MEDIA 发起按钮（`2486594`）、P2 可选认证/行级访问/403/管理员门/公网部署配置（`e08504b`/`7f0082d`/`a099673`）、P5/P7/P8/P9/P10/P11、P12 自动对账（`f7d4feb`）、`/sample` 质检与多人帧入口（`6c67756`）、接口文档 4.3 与 `app_user` 入 schema（`95143bc`）。
+已解决、不再挂起：MEDIA 发起按钮（`2486594`）、P2 可选认证/行级访问/403/管理员门/公网部署配置（`e08504b`/`7f0082d`/`a099673`）、P5/P7/P8/P9/P10/P11、P12 自动对账（`f7d4feb`）、`/sample` 质检与多人帧入口（`6c67756`）、接口文档 4.3 与 `app_user` 入 schema（`95143bc`）、`HUANMU_VLM=real` 真视觉模型实测（2026-12-31 追加）。
 
-> 备注：`data/manju.db` 有 5 个名为「R5 容器冒烟」的项目（id 1141–1145，各 11 runs），非本会话创建（疑其他会话跑 R5 冒烟）；未改动，是否清理待用户决定。
+> 备注：`data/manju.db` 共 147 个项目，其中 id 1141/1142/1143/1145 为 4 个「R5 并发不超扣」（无 1144；另有若干历史「R5 演示 · 青霄宗」「R5 并发不超扣」「MCP 冒烟生产」等测试项目），均非本会话创建；未改动，是否清理待用户决定。
 
 ## 7. 纪律（违反=事故）
 
@@ -85,7 +85,7 @@ AI 漫剧自动化生产平台「幻暮」：Java 控制面管状态 / DAG / 人
 - **faster-whisper 1.2.1 与 av 19.1.0 不兼容**（`av.open(..., metadata_errors=)` 报 TypeError）：`quality.py` 用 ffmpeg 先解码成 16k 单声道数组再喂模型，绕开 `decode_audio`。
 - **RapidOCR 装的是 `rapidocr_onnxruntime`（uv 解析为 1.4.4）**：`RapidOCR()(str(path))` 返回 (结果列表, 耗时)；模型在 `data/models/hf`（HF_HOME 已在 quality.py 设默认）。
 - **平台对账 CLI 缺失必须 fail-closed**：`platform_credits_for` 整段包 try（含 `jimeng.canvas_id()`），否则 FileNotFoundError 会 500；查不到 → `platform=None, mismatch=True, ok=False`。
-- **`data/manju.db` 出现 5 个「R5 容器冒烟」项目（id 1141–1145）**：非本会话创建；未清理，待用户决定。
+- **`data/manju.db` 测试项目**：共 147 个项目；id 1141/1142/1143/1145 为 4 个「R5 并发不超扣」（无 1144），另有若干「R5 演示 · 青霄宗」「MCP 冒烟生产」历史测试项目；未清理，待用户决定。
 - **后台任务提醒**：`pwsh-652293c81ebc4980` 已 kill；无其他后台 job 在跑。
 
 ## 9. 关键文件索引
