@@ -346,27 +346,14 @@ public class MediaService {
 
     /** 单镜身份度量（POST /api/shots/{shotId}/identity-check 与 DAG identity 步骤共用）。 */
     public JsonNode checkShot(long shotId) {
-        Map<String, Object> shot = jdbc.queryForMap("SELECT * FROM shot_spec WHERE id=?", shotId);
-        long sbId = ((Number) shot.get("storyboard_id")).longValue();
-        int no = ((Number) shot.get("shot_no")).intValue();
-        Map<String, Object> sb = jdbc.queryForMap("SELECT * FROM storyboard WHERE id=?", sbId);
-        long runId = ((Number) sb.get("run_id")).longValue();
-        long projectId = jdbc.queryForObject("SELECT project_id FROM wf_run WHERE id=?", Long.class, runId);
-        // 首帧文件在 MEDIA run 目录（分镜稿挂在 BOARD run 下，不能拿它的 runNo 找媒体）
-        List<String> mediaRuns = jdbc.queryForList(
-            "SELECT run_no FROM wf_run WHERE project_id=? AND stage='MEDIA' ORDER BY id DESC LIMIT 1", String.class, projectId);
-        if (mediaRuns.isEmpty()) throw new IllegalStateException("项目尚无 MEDIA 运行，先提交出片再做身份度量");
-        String runNo = mediaRuns.get(0);
+        long[] ctx = shotContext(shotId);
+        int no = (int) ctx[1];
+        JsonNode shot = shotOf(shotId);
         List<String> anchors = new ArrayList<>();
-        try {
-            JsonNode chars = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readTree((String) shot.get("spec_json")).path("chars");
-            if (chars.size() > 0) anchors.add(chars.get(0).asText());   // 主体口径，同 DAG identity
-        } catch (Exception e) {
-            throw new IllegalStateException("镜头规格解析失败", e);
-        }
+        JsonNode chars = shot.path("chars");
+        if (chars.size() > 0) anchors.add(chars.get(0).asText());   // 主体口径，同 DAG identity
         if (anchors.isEmpty()) throw new IllegalStateException("镜头无角色锚点，无法做身份度量");
-        JsonNode resp = measureShot(runNo, no, anchors, projectId, sbId);
+        JsonNode resp = measureShot(shotContextRunNo(shotId), no, anchors, ctx[2], ctx[0]);
         boolean red = false;
         for (JsonNode r : resp.path("results")) red |= !r.path("passed").asBoolean();
         ObjectNode out = NF.objectNode();
@@ -374,6 +361,55 @@ public class MediaService {
         out.set("measure", resp);
         out.put("red", red);
         return out;
+    }
+
+    /** P8/P9：单镜质量门（OCR 画面文字 + whisper 语音校对）；只读，不改变现有 identity 拦截口径。 */
+    public JsonNode qualityCheck(long shotId) {
+        long[] ctx = shotContext(shotId);
+        int no = (int) ctx[1];
+        String runNo = shotContextRunNo(shotId);
+        JsonNode shot = shotOf(shotId);
+        ObjectNode req = NF.objectNode();
+        req.put("runNo", runNo);
+        req.put("shotNo", no);
+        ArrayNode expected = req.putArray("expected");
+        String line = shot.path("dialogue").path("line").asText("");
+        if (!line.isEmpty()) expected.add(line);
+        req.put("dialogueLine", line);
+        JsonNode resp = gateway.post("/media/quality", req);
+        ObjectNode out = NF.objectNode();
+        out.put("shotId", shotId);
+        out.set("quality", resp);
+        return out;
+
+    }
+
+    /** 单镜上下文：{sbId, shotNo, projectId, runId}。 */
+    private long[] shotContext(long shotId) {
+        Map<String, Object> shot = jdbc.queryForMap("SELECT * FROM shot_spec WHERE id=?", shotId);
+        long sbId = ((Number) shot.get("storyboard_id")).longValue();
+        int no = ((Number) shot.get("shot_no")).intValue();
+        Map<String, Object> sb = jdbc.queryForMap("SELECT * FROM storyboard WHERE id=?", sbId);
+        long runId = ((Number) sb.get("run_id")).longValue();
+        long projectId = jdbc.queryForObject("SELECT project_id FROM wf_run WHERE id=?", Long.class, runId);
+        return new long[]{sbId, no, projectId, runId};
+    }
+
+    private JsonNode shotOf(long shotId) {
+        String spec = jdbc.queryForObject("SELECT spec_json FROM shot_spec WHERE id=?", String.class, shotId);
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(spec);
+        } catch (Exception e) {
+            throw new IllegalStateException("镜头规格解析失败", e);
+        }
+    }
+
+    private String shotContextRunNo(long shotId) {
+        long[] ctx = shotContext(shotId);
+        List<String> mediaRuns = jdbc.queryForList(
+            "SELECT run_no FROM wf_run WHERE project_id=? AND stage='MEDIA' ORDER BY id DESC LIMIT 1", String.class, ctx[2]);
+        if (mediaRuns.isEmpty()) throw new IllegalStateException("项目尚无 MEDIA 运行，先提交出片再做质量检查");
+        return mediaRuns.get(0);
     }
 
     private JsonNode measureShot(String runNo, int shotNo, List<String> anchors, long projectId, long sbId) {

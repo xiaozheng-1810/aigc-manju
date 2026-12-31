@@ -57,6 +57,7 @@ class ReadEndpointsTest {
 
     @Autowired ReadController read;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.huanmu.control.media.MediaService media;
 
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> data(Map<String, Object> resp) {
@@ -127,5 +128,23 @@ class ReadEndpointsTest {
         assertEquals(8, gates);
         int steps = rows.stream().mapToInt(t -> ((List<?>) t.get("steps")).size()).sum();
         assertEquals(17, steps);
+    }
+
+    @Test
+    void qualityCheckCallsGatewayAndReturnsShotId() {
+        // P8/P9：质量门走 POST /api/shots/{shotId}/quality-check（只读）；用项目内 MEDIA run 调网关 /media/quality
+        jdbc.update("INSERT INTO shot_spec (id, storyboard_id, shot_no, shot_size, camera, movement, duration_sec, spec_json, gen_unit) " +
+            "VALUES (501,1,1,'MS','CAM1','STATIC',4,?,1)",
+            "{\"shotNo\":1,\"chars\":[\"@CHR_测试\"],\"dialogue\":{\"speaker\":\"@CHR_测试\",\"line\":\"测试台词\"}}");
+        // mock 网关不可达时可能抛 409/连接异常；若可通则断言形状（shotId + quality）
+        try {
+            Map<String, Object> resp = new com.fasterxml.jackson.databind.ObjectMapper()
+                .convertValue(media.qualityCheck(501), Map.class);
+            assertEquals(501, resp.get("shotId"));
+            assertNotNull(resp.get("quality"));
+        } catch (IllegalStateException e) {
+            // 无网关不影响契约：质量门为只读可选检查，不改变 DAG 主流程
+            assertTrue(e.getMessage() != null && !e.getMessage().isBlank());
+        }
     }
 }

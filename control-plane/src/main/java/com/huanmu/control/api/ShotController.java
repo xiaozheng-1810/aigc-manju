@@ -22,4 +22,10 @@ public class ShotController {
     public Map<String, Object> identityCheck(@PathVariable long shotId) {
         return ApiResponse.ok(om.convertValue(media.checkShot(shotId), Map.class));
     }
+
+    /** P8/P9：画面文字（OCR）+ 语音校对（ASR）质量门。 */
+    @PostMapping("/{shotId}/quality-check")
+    public Map<String, Object> qualityCheck(@PathVariable long shotId) {
+        return ApiResponse.ok(om.convertValue(media.qualityCheck(shotId), Map.class));
+    }
 }
